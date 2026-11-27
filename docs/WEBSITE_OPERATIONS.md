@@ -4,7 +4,7 @@ Production: https://www.hintio.tech . Backend project: vsybqtunyuanxspxhzue.
 
 ## Website hosting (Cloudflare Workers)
 
-The website is a static Vite SPA served by Cloudflare Workers Static Assets (Worker name `hintio`, config in `wrangler.jsonc`). It replaces the earlier Vercel project. `vercel.json` stays in the repo only until DNS for hintio.tech points at Cloudflare; delete it (and disconnect the Vercel project) after cutover.
+The website is a static Vite SPA served by Cloudflare Workers Static Assets (Worker name `hintio`, config in `wrangler.jsonc`). It replaces the earlier Vercel project. DNS for hintio.tech is on Cloudflare; the Vercel project is retired.
 
 - `wrangler.jsonc` serves `dist/` with `not_found_handling: "single-page-application"`, so every client route (/download, /pricing, /access, /admin/analytics, ...) returns `index.html`.
 - `public/_headers` sets the security headers, `noindex` on /admin/analytics and immutable caching for /assets/*.
