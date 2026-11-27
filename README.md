@@ -47,9 +47,9 @@ billing uses isolated tables and keys that cannot unlock production access.
 
 | Location                                                       | Contents                                                                  |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| [`main`](https://github.com/Shomesh007/hintio/tree/main)       | React/TypeScript website, account and access flows, public product pages  |
-| [`desktop`](https://github.com/Shomesh007/hintio/tree/desktop) | Maintained Electron desktop source, including contact and privacy updates |
-| [`v1.0.2`](https://github.com/Shomesh007/hintio/tree/v1.0.2)   | Original desktop release source snapshot                                  |
+| [`main`](https://github.com/gurugsv7/hintio/tree/main)       | React/TypeScript website, account and access flows, public product pages  |
+| [`desktop`](https://github.com/gurugsv7/hintio/tree/desktop) | Maintained Electron desktop source, including contact and privacy updates |
+| [`v1.0.2`](https://github.com/gurugsv7/hintio/tree/v1.0.2)   | Original desktop release source snapshot                                  |
 | [Releases](https://github.com/Shomesh007/hintio/releases)      | Distributed Windows installer                                             |
 
 The current Windows installer is `v1.0.4`, built from the maintained desktop source. The original `v1.0.2` tag and installer remain available for rollback.
@@ -59,7 +59,7 @@ The current Windows installer is `v1.0.4`, built from the maintained desktop sou
 Use Node.js 22 LTS or newer supported by the dependencies, plus npm.
 
 ```sh
-git clone https://github.com/Shomesh007/hintio.git
+git clone https://github.com/gurugsv7/hintio.git
 cd hintio
 npm ci
 ```
@@ -76,7 +76,7 @@ npm run build
 
 `src/marketing/` contains the product pages and account dialogs. `src/App.tsx` coordinates sign-in, access, checkout, and downloads. Backend deployment notes are in [Website operations](docs/WEBSITE_OPERATIONS.md). Do not run deployment commands simply to preview the frontend.
 
-For Electron development and Windows packaging, see the [desktop development guide](https://github.com/Shomesh007/hintio/blob/desktop/docs/DEVELOPMENT.md).
+For Electron development and Windows packaging, see the [desktop development guide](https://github.com/gurugsv7/hintio/blob/desktop/docs/DEVELOPMENT.md).
 
 ## Privacy and support
 

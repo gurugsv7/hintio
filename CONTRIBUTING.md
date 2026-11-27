@@ -15,7 +15,7 @@ Use `.env.example` for local frontend configuration. Run development at http://l
 
 ## Desktop
 
-See [desktop development](https://github.com/Shomesh007/hintio/blob/desktop/docs/DEVELOPMENT.md). Follow the branch's AGENTS.md and existing Lit/Electron patterns. The current UI is JavaScript with Lit; proposed React/TypeScript work is not a completed migration.
+See [desktop development](https://github.com/gurugsv7/hintio/blob/desktop/docs/DEVELOPMENT.md). Follow the branch's AGENTS.md and existing Lit/Electron patterns. The current UI is JavaScript with Lit; proposed React/TypeScript work is not a completed migration.
 
 ## Before opening a pull request
 
