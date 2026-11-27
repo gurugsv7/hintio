@@ -50,7 +50,7 @@ billing uses isolated tables and keys that cannot unlock production access.
 | [`main`](https://github.com/gurugsv7/hintio/tree/main)       | React/TypeScript website, account and access flows, public product pages  |
 | [`desktop`](https://github.com/gurugsv7/hintio/tree/desktop) | Maintained Electron desktop source, including contact and privacy updates |
 | [`v1.0.2`](https://github.com/gurugsv7/hintio/tree/v1.0.2)   | Original desktop release source snapshot                                  |
-| [Releases](https://github.com/Shomesh007/hintio/releases)      | Distributed Windows installer                                             |
+| [Releases](https://github.com/gurugsv7/hintio/releases)      | Distributed Windows installer                                             |
 
 The current Windows installer is `v1.0.4`, built from the maintained desktop source. The original `v1.0.2` tag and installer remain available for rollback.
 

@@ -1,6 +1,6 @@
 const version = '1.0.13';
 const tag = `v${version}-preview.1`;
-const releases = 'https://github.com/Shomesh007/hintio/releases';
+const releases = 'https://github.com/gurugsv7/hintio/releases';
 const assets = `${releases}/download/${tag}`;
 
 export const previewRelease = {
