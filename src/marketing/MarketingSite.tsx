@@ -1105,7 +1105,9 @@ function Info({ type }: { type: 'privacy' | 'terms' }) {
                         the desktop app it records screens opened, shortcuts and features used, session length and answer counts, and error types. It
                         never records the desktop overlay's contents: no screenshots, audio, transcripts, answers, or access keys. PostHog receives your IP
                         address and uses it to estimate your approximate location. When you sign in, your account ID (not your email) joins your visits.
-                        The same Analytics preferences and Settings switch turn PostHog off.
+                        The same Analytics preferences and Settings switch turn PostHog off. If your browser sends Global Privacy Control or Do Not
+                        Track, we only count page views, time on page and button clicks anonymously: nothing is stored in your browser, there is no
+                        session recording, and your visits are not linked to each other, an install, or an account.
                     </p>
                     <h2>Questions or a data request?</h2>
                     <p>
@@ -1167,11 +1169,12 @@ export default function MarketingSite(props: Props) {
     }, [canOfferAnalytics]);
 
     useEffect(() => {
+        // Full tracking when allowed; anonymous counting only for browsers that send GPC or Do Not Track.
+        startJourneyAnalytics();
         if (!canOfferAnalytics || analyticsChoice !== 'allow') {
             lastTrackedPage.current = null;
             return;
         }
-        startJourneyAnalytics();
         if (lastTrackedPage.current !== page) {
             lastTrackedPage.current = page;
             trackWebEvent('page_viewed', page);

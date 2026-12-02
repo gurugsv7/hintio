@@ -39,6 +39,8 @@ When analytics is enabled, Hintio counts selected page visits and website action
 
 PostHog receives journey analytics when its project key is configured and analytics is on. Website: page views, autocaptured clicks, page leave, heatmaps and session replay with all inputs masked (add `data-ph-mask` to hide other text). Desktop: launch and exit with time open, `$screen` views, shortcuts, session settings, answer counts and timings, session summary, and error types. Desktop events are sent from the main process with fixed names and short label or number properties (`src/utils/posthog.js`); no overlay content, transcripts, screenshots, answers, keys or file contents. PostHog receives the client IP address for GeoIP. Persons: browsers are anonymous until joined; a desktop install is `install_<install ID>`, and a signed-in browser is identified by the Supabase user ID. Opening hintio.tech from the app adds `hd=<install ID>` to the URL fragment so the browser and install become one person. Retention follows the PostHog project's settings.
 
+Browsers that send Global Privacy Control or Do Not Track get anonymous counting only: PostHog runs with in-memory persistence (no cookie or localStorage), no autocapture, heatmaps, session replay, surveys or feature flags, no person profiles, and no identify or alias. Page views, page leave and the fixed download, trial and upgrade actions are sent with `tracking: anonymous`. The Supabase collector receives nothing from these browsers.
+
 ## Questions and requests
 
 Email **admin@builtbygsv.in** or contact **+91 8438365095**. Describe whether the request concerns desktop records, website access, or a connected provider. Do not attach private session content or credentials.

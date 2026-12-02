@@ -60,26 +60,54 @@ function canTrack() {
     return analyticsEnabled && !analyticsPrivacySignal() && getAnalyticsChoice() === 'allow';
 }
 
+// Visitors whose browser sends Global Privacy Control or Do Not Track are counted anonymously only:
+// page views, time on page and button clicks, with nothing stored in the browser, no session replay,
+// no person profile and no joining to an install or account.
+function canCountAnonymously() {
+    return analyticsEnabled && analyticsPrivacySignal() && getAnalyticsChoice() === 'allow';
+}
+
+let posthogMode: 'full' | 'anonymous' | null = null;
+
 // Starts PostHog once analytics is allowed. Typed text is masked in replays; add data-ph-mask to hide other text.
 export function startJourneyAnalytics() {
-    if (!posthogKey || !canTrack()) return;
+    const mode = canTrack() ? 'full' : canCountAnonymously() ? 'anonymous' : null;
+    if (!posthogKey || !mode) return;
     try {
         if (posthogStarted) {
             if (posthog.has_opted_out_capturing()) posthog.opt_in_capturing();
             return;
         }
         posthogStarted = true;
-        posthog.init(posthogKey, {
-            api_host: posthogHost,
-            person_profiles: 'always',
-            capture_pageview: 'history_change',
-            capture_pageleave: true,
-            autocapture: true,
-            enable_heatmaps: true,
-            respect_dnt: true,
-            session_recording: { maskAllInputs: true, maskTextSelector: '[data-ph-mask]' },
-        });
-        posthog.register({ site: 'hintio.tech' });
+        posthogMode = mode;
+        posthog.init(
+            posthogKey,
+            mode === 'full'
+                ? {
+                      api_host: posthogHost,
+                      person_profiles: 'always',
+                      capture_pageview: 'history_change',
+                      capture_pageleave: true,
+                      autocapture: true,
+                      enable_heatmaps: true,
+                      respect_dnt: true,
+                      session_recording: { maskAllInputs: true, maskTextSelector: '[data-ph-mask]' },
+                  }
+                : {
+                      api_host: posthogHost,
+                      persistence: 'memory',
+                      person_profiles: 'identified_only',
+                      capture_pageview: 'history_change',
+                      capture_pageleave: true,
+                      autocapture: false,
+                      enable_heatmaps: false,
+                      disable_session_recording: true,
+                      disable_surveys: true,
+                      advanced_disable_feature_flags: true,
+                      respect_dnt: false,
+                  }
+        );
+        posthog.register({ site: 'hintio.tech', tracking: mode });
     } catch {
         // Analytics must never break the site.
     }
@@ -87,7 +115,7 @@ export function startJourneyAnalytics() {
 
 // Joins this browser to another ID (a desktop install or a signed-in account) as one person in PostHog.
 function joinPerson(id: string, properties?: Record<string, string | boolean>) {
-    if (!posthogStarted || posthog.get_distinct_id() === id) return;
+    if (!posthogStarted || posthogMode !== 'full' || posthog.get_distinct_id() === id) return;
     if (posthog.get_property('$user_state') === 'identified') posthog.alias(id);
     else posthog.identify(id, properties);
 }
@@ -125,10 +153,9 @@ export function getAnalyticsBrowserId() {
 }
 
 export function trackWebEvent(...[event, value]: WebAnalyticsEvent) {
-    if (!canTrack()) return;
-    sendWebEvent(event, value);
-    // PostHog records page views itself.
-    if (posthogStarted && event !== 'page_viewed') posthog.capture(event, { value });
+    // PostHog records page views itself; anonymous visitors' actions are counted there without an ID.
+    if (posthogStarted && event !== 'page_viewed' && (canTrack() || canCountAnonymously())) posthog.capture(event, { value });
+    if (canTrack()) sendWebEvent(event, value);
 }
 
 // The desktop app adds #hl=<code> when it opens hintio.tech, and reports the same code itself.
