@@ -1264,7 +1264,7 @@ export default function MarketingSite(props: Props) {
                             </a>
                         ))}
                     </nav>
-                    <Button onClick={() => go('/download')}>
+                    <Button onClick={props.onDownload}>
                         Download for Windows <ArrowUpRight size={17} />
                     </Button>
                     <button
