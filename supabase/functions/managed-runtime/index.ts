@@ -44,6 +44,8 @@ async function readBounded(req: Request, max: number) {
     }
     return JSON.parse(new TextDecoder().decode(bytes));
 }
+// Must match the desktop app's multi-screenshot batch (MAX_DUAL_SCREENSHOT_IMAGES in src/utils/renderer.js).
+const MAX_IMAGES_PER_REQUEST = 3;
 function chatBody(p: Record<string, unknown>, model: string) {
     if (!Array.isArray(p.messages) || !p.messages.length || p.messages.length > 24) throw new Error('invalid_messages');
     let chars = 0;
@@ -66,7 +68,7 @@ function chatBody(p: Record<string, unknown>, model: string) {
                     typeof url === 'string' &&
                     /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url) &&
                     url.length < 5_700_000 &&
-                    ++images <= 2
+                    ++images <= MAX_IMAGES_PER_REQUEST
                 )
                     return { type: 'image_url', image_url: { url, detail: 'auto' } };
                 throw new Error('invalid_content');
