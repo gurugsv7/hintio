@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { accountReference, parseAnalyticsEvent } from '../supabase/functions/_shared/analyticsContract';
 import { parseAdminQuery } from '../supabase/functions/analytics-admin/query';
-import { takeDesktopLinkCode } from '../src/lib/desktopLink';
+import { takeDesktopInstallId, takeDesktopLinkCode } from '../src/lib/desktopLink';
 import { actorName, describeEvent, groupByDay, keyActions, type ActorRow, type TimelineEvent } from '../src/admin/analyticsPeople';
 
 const common = { actorId: randomUUID(), eventId: randomUUID() };
@@ -156,4 +156,13 @@ test('admin queries filter by audience and mark only valid IDs as test traffic',
     assert.equal(parseAdminQuery('POST', url(`view=internal&actor=${actor}&internal=true&reason=note`)), null);
     assert.equal(parseAdminQuery('POST', url('view=internal&actor=person@example.com&internal=true')), null);
     assert.equal(parseAdminQuery('GET', url(`view=internal&actor=${actor}&internal=true`)), null);
+});
+
+test('the desktop install ID is read from the fragment and removed with the link code', () => {
+    const code = randomUUID();
+    const install = randomUUID();
+    const link = takeDesktopLinkCode(`#hl=${code}&hd=${install}`);
+    assert.equal(link.code, code);
+    assert.deepEqual(takeDesktopInstallId(link.hash), { installId: install, hash: '' });
+    assert.deepEqual(takeDesktopInstallId('#billing&hd=not-a-uuid'), { installId: null, hash: '#billing&hd=not-a-uuid' });
 });

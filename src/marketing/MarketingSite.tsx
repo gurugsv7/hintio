@@ -38,6 +38,7 @@ import {
     getAnalyticsChoice,
     linkAnalyticsAccount,
     saveAnalyticsChoice,
+    startJourneyAnalytics,
     trackWebEvent,
     type AnalyticsChoice,
 } from '../lib/productAnalytics';
@@ -1098,6 +1099,14 @@ function Info({ type }: { type: 'privacy' | 'terms' }) {
                         access keys, and session content such as screenshots, audio, and transcripts. You can turn it off under Analytics preferences in the website footer or
                         under Settings → Privacy &amp; Data in the desktop app. Hintio keeps analytics events for up to 90 days.
                     </p>
+                    <p>
+                        We use PostHog, an analytics provider, to understand how people move through the website and app. On the website it records
+                        pages, clicks, scrolling, time on page, when you leave, and session recordings of the page with everything you type masked. In
+                        the desktop app it records screens opened, shortcuts and features used, session length and answer counts, and error types. It
+                        never records the desktop overlay's contents: no screenshots, audio, transcripts, answers, or access keys. PostHog receives your IP
+                        address and uses it to estimate your approximate location. When you sign in, your account ID (not your email) joins your visits.
+                        The same Analytics preferences and Settings switch turn PostHog off.
+                    </p>
                     <h2>Questions or a data request?</h2>
                     <p>
                         Email <a href={`mailto:${supportEmail}`}>{supportEmail}</a> or contact us on <a href="tel:+918438365095">8438365095</a>.
@@ -1162,6 +1171,7 @@ export default function MarketingSite(props: Props) {
             lastTrackedPage.current = null;
             return;
         }
+        startJourneyAnalytics();
         if (lastTrackedPage.current !== page) {
             lastTrackedPage.current = page;
             trackWebEvent('page_viewed', page);
