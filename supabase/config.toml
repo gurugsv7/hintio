@@ -5,3 +5,7 @@ verify_jwt = false
 
 [functions.analytics-admin]
 verify_jwt = false
+
+# The desktop gateway authenticates its own license and HGW- session tokens.
+[functions.managed-runtime]
+verify_jwt = false
