@@ -1,4 +1,6 @@
-# Product Requirements Document — Hintio (Implementation-Accurate)
+# Product Requirements Document — Hintio (historical, v0.7.0)
+
+> Historical document. It describes v0.7.0, which still had Gemini, Azure, Ollama, cloud websocket, Telegram and voice-calibration paths. All of those were removed in 1.0.17: the app now uses only the managed Hintio gateway (OpenAI answers, Groq transcription). See README.md and CHANGELOG.md for current behavior.
 
 ## 1) Product Summary
 

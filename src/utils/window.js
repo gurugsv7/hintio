@@ -63,7 +63,7 @@ function dispatchRendererShortcut(mainWindow, shortcutKey) {
         });
 }
 
-function createWindow(sendToRenderer, providerSessionRef) {
+function createWindow(sendToRenderer) {
     const visibleMode = false;
 
     // Default app shell size for navigation pages
@@ -169,11 +169,11 @@ function createWindow(sendToRenderer, providerSessionRef) {
                 keybinds = { ...defaultKeybinds, ...savedKeybinds };
             }
 
-            updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, providerSessionRef);
+            updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer);
         }, 150);
     });
 
-    setupWindowIpcHandlers(mainWindow, sendToRenderer, providerSessionRef);
+    setupWindowIpcHandlers(mainWindow, sendToRenderer);
 
     return mainWindow;
 }
@@ -203,7 +203,7 @@ function getDefaultKeybinds() {
     };
 }
 
-function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, providerSessionRef) {
+function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer) {
     console.log('Updating global shortcuts with:', keybinds);
 
     // Unregister all existing shortcuts
@@ -386,7 +386,7 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, providerSes
     }
 }
 
-function setupWindowIpcHandlers(mainWindow, sendToRenderer, providerSessionRef) {
+function setupWindowIpcHandlers(mainWindow, sendToRenderer) {
     let manualResizeState = null;
 
     ipcMain.on('view-changed', (event, view) => {
@@ -408,7 +408,7 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, providerSessionRef) 
 
     ipcMain.on('update-keybinds', () => {
         if (!mainWindow.isDestroyed()) {
-            updateGlobalShortcuts({ ...getDefaultKeybinds(), ...storage.getKeybinds() }, mainWindow, sendToRenderer, providerSessionRef);
+            updateGlobalShortcuts({ ...getDefaultKeybinds(), ...storage.getKeybinds() }, mainWindow, sendToRenderer);
         }
     });
 
@@ -554,6 +554,4 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, providerSessionRef) 
 module.exports = {
     createWindow,
     getDefaultKeybinds,
-    updateGlobalShortcuts,
-    setupWindowIpcHandlers,
 };

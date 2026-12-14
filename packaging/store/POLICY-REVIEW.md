@@ -1,10 +1,10 @@
-# Hintio Store policy review â€” 12 November 2026
+# Hintio Store policy review — updated 14 December 2026
 
 Reviewed against Microsoft Store Policies 7.20 (effective 22 October 2026). These are preparation findings, not certification or a guarantee of compliance.
 
 | Policy                             | Prepared evidence                                                                                                                                     | Remaining verification                                                                                     |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| 10.1 Accurate representation       | Current 1.0.6 description, pricing, request-limit disclosure, five actual-component screenshots with synthetic content                                | Compare Store-installed appearance; use the reserved product identity                                      |
+| 10.1 Accurate representation       | 1.0.17 description led by meetings and calls, practice-only interview/exam wording, pricing, in-app call-consent reminder, real-component screenshots | Compare Store-installed appearance; use the reserved product identity                                      |
 | 10.2 Security                      | Managed keys remain server-side; scoped/revocable sessions; service-only privileged RPCs; zero-vulnerability full npm audits                          | Owner-deferred historical key rotation and live/test webhook-secret separation; Store-signed native checks |
 | 10.3 Testability                   | Reproducible reviewer steps and synthetic document/context fixtures                                                                                   | Supply a working temporary reviewer token privately during submission                                      |
 | 10.4 Usability                     | Missing/invalid token, import/export, reset/delete confirmation, reporting, consent withdrawal and narrow-window browser checks                       | WACK, real capture, clean signed install, restart, update and uninstall                                    |
@@ -33,9 +33,9 @@ Publish corresponding source for the exact released GPL build and preserve appli
 
 ## Current artifacts
 
-out/store-listing-1.0.6/ contains the listing draft, five 1600x1000 PNG screenshots, captions, 300px tile, reviewer notes, submission checklist and verification evidence. Screenshots use real app components with a test-only native bridge; they do not prove installed native behavior.
+out/store-listing-1.0.17/ contains the listing draft, 1600x1000 PNG screenshots, captions, 300px tile, reviewer notes, submission checklist and verification evidence. Screenshots use real app components with a test-only native bridge; they do not prove installed native behavior.
 
-The retained out/store-validation-1.0.6/ MSIX matches its saved SHA-256 and prior package/source verification. It has a validation identity and is unsigned. It must not be distributed or uploaded as the final identified submission.
+The out/store-validation-1.0.17/ MSIX is checked against its saved SHA-256 and the package/source verification. It has a validation identity and is unsigned. It must not be distributed or uploaded as the final identified submission.
 
 ## References
 

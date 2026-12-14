@@ -113,20 +113,20 @@ export class CustomizeView extends LitElement {
                 padding: 2px 8px;
             }
 
-        .opacity-scale {
-            display: flex;
-            justify-content: space-between;
-            color: var(--text-secondary);
-            font-size: 11px;
-        }
+            .opacity-scale {
+                display: flex;
+                justify-content: space-between;
+                color: var(--text-secondary);
+                font-size: 11px;
+            }
 
-        .appearance-note {
-            margin: 0;
-            color: var(--text-secondary);
-            font-size: 12px;
-        }
+            .appearance-note {
+                margin: 0;
+                color: var(--text-secondary);
+                font-size: 12px;
+            }
 
-        .slider-input {
+            .slider-input {
                 -webkit-appearance: none;
                 appearance: none;
                 width: 100%;
@@ -553,20 +553,6 @@ export class CustomizeView extends LitElement {
         await this.saveAppearance('theme', this.theme);
     }
 
-    async handleGoogleSearchChange(e) {
-        this.googleSearchEnabled = e.target.checked;
-        await hintio.storage.updatePreference('googleSearchEnabled', this.googleSearchEnabled);
-        if (window.electronAPI) {
-            try {
-                const ipcRenderer = window.electronAPI;
-                await ipcRenderer.invoke('update-google-search-setting', this.googleSearchEnabled);
-            } catch (error) {
-                console.error('Failed to notify main process:', error);
-            }
-        }
-        this.requestUpdate();
-    }
-
     handleBackgroundTransparencyChange(e) {
         this.backgroundTransparency = parseFloat(e.target.value);
         this.updateBackgroundAppearance();
@@ -871,20 +857,22 @@ export class CustomizeView extends LitElement {
                             ${this.getThemes().map(theme => html`<option value=${theme.value} ?selected=${theme.value === this.theme}>${theme.name}</option>`)}
                         </select>
                     </div>
-                    ${navigator.platform.startsWith('Win')
-                        ? html`
-                              <label class="toggle-row">
-                                  <input
-                                      class="toggle-input"
-                                      id="hide-from-taskbar"
-                                      type="checkbox"
-                                      .checked=${this.hideFromTaskbar}
-                                      @change=${this.handleTaskbarChange}
-                                  />
-                                  <span class="toggle-label">Hide from taskbar</span>
-                              </label>
-                          `
-                        : ''}
+                    ${
+                        navigator.platform.startsWith('Win')
+                            ? html`
+                                  <label class="toggle-row">
+                                      <input
+                                          class="toggle-input"
+                                          id="hide-from-taskbar"
+                                          type="checkbox"
+                                          .checked=${this.hideFromTaskbar}
+                                          @change=${this.handleTaskbarChange}
+                                      />
+                                      <span class="toggle-label">Hide from taskbar</span>
+                                  </label>
+                              `
+                            : ''
+                    }
                     <div class="form-group slider-wrap">
                         <div class="slider-header">
                             <label class="form-label" for="overlay-opacity">Overlay opacity</label>
@@ -1061,15 +1049,26 @@ export class CustomizeView extends LitElement {
                     <div class="surface-title" id="developer-title">Developer</div>
                 </div>
                 <label class="toggle-row">
-                    <input class="toggle-input" type="checkbox" .checked=${state.captureVisible === true} @change=${this.handleCaptureVisibleChange} />
+                    <input
+                        class="toggle-input"
+                        type="checkbox"
+                        .checked=${state.captureVisible === true}
+                        @change=${this.handleCaptureVisibleChange}
+                    />
                     <span class="toggle-label">Show Hintio in screen shares, recordings and screenshots</span>
                 </label>
                 <p class="developer-note">
-                    Hintio is normally hidden from screen capture. Turn this on to record a demo or take screenshots. It turns off again when
-                    Hintio restarts.
+                    Hintio is normally hidden from screen capture. Turn this on to record a demo or take screenshots. It turns off again when Hintio
+                    restarts.
                 </p>
                 <dl class="developer-details">
-                    ${details.map(([name, value]) => html`<div><dt>${name}</dt><dd>${value || '—'}</dd></div>`)}
+                    ${details.map(
+                        ([name, value]) =>
+                            html`<div>
+                                <dt>${name}</dt>
+                                <dd>${value || '—'}</dd>
+                            </div>`
+                    )}
                 </dl>
                 <div class="data-actions">
                     <button class="control" style="width:auto;padding:8px 10px;" @click=${this.copyDeveloperDetails}>Copy details</button>
@@ -1111,9 +1110,11 @@ export class CustomizeView extends LitElement {
                             Hintio stores configuration, provider credentials, preferences, and session history in its local
                             <code>hintio-config</code> folder. History can include responses, transcripts, and screen analyses. Treat this folder and
                             any exports as private.
-                            ${this.protectedRecords
-                                ? 'This Store profile uses Windows-backed encryption at rest; exported copies are not protected by that encryption.'
-                                : 'This EXE profile uses local JSON files without application encryption.'}
+                            ${
+                                this.protectedRecords
+                                    ? 'This Store profile uses Windows-backed encryption at rest; exported copies are not protected by that encryption.'
+                                    : 'This EXE profile uses local JSON files without application encryption.'
+                            }
                         </dd>
                     </div>
                 </dl>
@@ -1123,19 +1124,23 @@ export class CustomizeView extends LitElement {
                 </div>
                 <div class="privacy-support">
                     <label>
-                        <input type="checkbox" .checked=${this.usageAnalytics} @change=${async event => {
-                            const checkbox = event.target;
-                            checkbox.disabled = true;
-                            try {
-                                const result = await hintio.storage.updatePreference('usageAnalytics', checkbox.checked);
-                                if (result.success) this.usageAnalytics = checkbox.checked;
-                            } catch {
-                                // Keep the previously saved setting when storage is unavailable.
-                            } finally {
-                                checkbox.checked = this.usageAnalytics;
-                                checkbox.disabled = false;
-                            }
-                        }} />
+                        <input
+                            type="checkbox"
+                            .checked=${this.usageAnalytics}
+                            @change=${async event => {
+                                const checkbox = event.target;
+                                checkbox.disabled = true;
+                                try {
+                                    const result = await hintio.storage.updatePreference('usageAnalytics', checkbox.checked);
+                                    if (result.success) this.usageAnalytics = checkbox.checked;
+                                } catch {
+                                    // Keep the previously saved setting when storage is unavailable.
+                                } finally {
+                                    checkbox.checked = this.usageAnalytics;
+                                    checkbox.disabled = false;
+                                }
+                            }}
+                        />
                         Share product usage analytics
                     </label>
                     <p>
@@ -1163,28 +1168,34 @@ export class CustomizeView extends LitElement {
                     Restore settings resets preferences, shortcuts, saved resume text, and custom instructions. Delete local data resets the entire
                     Hintio configuration folder, including saved credentials and history, then closes the app. Exported copies are separate.
                 </p>
-                ${this.pendingDataAction
-                    ? html`<div class="data-confirmation" role="alert">
-                          <strong
-                              >${this.pendingDataAction === 'delete'
-                                  ? 'Delete the local Hintio configuration and history?'
-                                  : 'Reset your preferences and saved AI context?'}</strong
-                          >
-                          <p>
-                              ${this.pendingDataAction === 'delete'
-                                  ? 'This cannot be undone in the app. Your saved provider keys and local session records will be removed.'
-                                  : 'Your resume text, custom instructions, appearance, and shortcuts return to their defaults. Session history is retained.'}
-                          </p>
-                          <button
-                              class="control"
-                              @click=${() => {
-                                  this.pendingDataAction = '';
-                              }}
-                          >
-                              Cancel
-                          </button>
-                      </div>`
-                    : ''}
+                ${
+                    this.pendingDataAction
+                        ? html`<div class="data-confirmation" role="alert">
+                              <strong
+                                  >${
+                                      this.pendingDataAction === 'delete'
+                                          ? 'Delete the local Hintio configuration and history?'
+                                          : 'Reset your preferences and saved AI context?'
+                                  }</strong
+                              >
+                              <p>
+                                  ${
+                                      this.pendingDataAction === 'delete'
+                                          ? 'This cannot be undone in the app. Your saved provider keys and local session records will be removed.'
+                                          : 'Your resume text, custom instructions, appearance, and shortcuts return to their defaults. Session history is retained.'
+                                  }
+                              </p>
+                              <button
+                                  class="control"
+                                  @click=${() => {
+                                      this.pendingDataAction = '';
+                                  }}
+                              >
+                                  Cancel
+                              </button>
+                          </div>`
+                        : ''
+                }
                 <div class="data-actions">
                     <button class="danger-button" @click=${this.restoreAllSettings} ?disabled=${this.isRestoring || this.isClearing}>
                         ${this.isRestoring ? 'Restoring…' : this.pendingDataAction === 'restore' ? 'Confirm reset settings' : 'Restore settings'}
@@ -1193,11 +1204,13 @@ export class CustomizeView extends LitElement {
                         ${this.isClearing ? 'Deleting…' : this.pendingDataAction === 'delete' ? 'Confirm delete local data' : 'Delete local data'}
                     </button>
                 </div>
-                ${this.clearStatusMessage
-                    ? html`<div class="status ${this.clearStatusType === 'success' ? 'success' : 'error'}" role="status">
-                          ${this.clearStatusMessage}
-                      </div>`
-                    : ''}
+                ${
+                    this.clearStatusMessage
+                        ? html`<div class="status ${this.clearStatusType === 'success' ? 'success' : 'error'}" role="status">
+                              ${this.clearStatusMessage}
+                          </div>`
+                        : ''
+                }
             </section>
         `;
     }

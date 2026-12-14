@@ -2,27 +2,29 @@
     "status": "draft-not-submitted",
     "displayName": "Hintio",
     "suggestedCategory": "Productivity",
-    "description": "Hintio is a desktop AI assistant for authorized questions, meetings and learning. Choose screen and audio context, add resume text or custom instructions, and review contextual AI-generated responses in an adjustable overlay.\n\nImport PDF or DOCX context, review session history and export records. Choose speaker, microphone, combined or no-audio modes. Stop capture and withdraw cloud consent from the live session or privacy controls. Only capture and share material you are authorized to use.\n\nAI responses may be inaccurate. Review important answers before relying on them. Report response by email prepares a draft: review and redact it before sending.\n\nFree installation; a valid access token is required. Website trial access, when available, includes three sessions of up to 15 minutes each. Continued service access requires a paid plan. Internet is required for cloud sessions. India pricing: INR 2,049 per recurring monthly cycle (up to 120 cycles), or INR 14,000 prepaid for 365 days without automatic renewal. Cancel monthly renewal through Manage my billing on the Access page; the current paid period remains available. Paid access has no purchased session-count quota or fixed active-session duration. Service-protection limits apply, including 10,000 managed AI requests per rolling 24 hours; provider and network availability also apply. Review the final INR charge before authorizing payment.\n\nThe Store build encrypts local records using AES-256-GCM with a Windows-protected key. Exports may be unencrypted. Cloud processing is subject to provider terms. Updates are managed by Microsoft Store. Screen-sharing behavior depends on the capture tool; invisibility is not guaranteed.",
+    "description": "Hintio is a live AI assistant for client meetings, board meetings and sales calls. It listens to the call, follows the topic and shows short, ready-to-say replies and talking points in a small window on your screen, so you can answer questions, handle objections and keep the conversation moving.\n\nYour pointers stay private. The Hintio window is left out of screen shares, recordings and screenshots, so the people on the call see what you share, not your pointers. This depends on the capture tool and is not guaranteed.\n\nPrepare before the call: add your own notes, a PDF or DOCX brief or product sheet, and custom instructions, then choose a mode such as Business Meeting, Sales Call, Negotiation or Presentation. Job Interview, Technical Interview and Exam Prep modes are for practice and revision.\n\nChoose speaker, microphone, combined or no-audio capture, and ask about what is on your screen. Stop capture or withdraw cloud consent at any time, review session history afterwards, and export or delete your records.\n\nHintio sends the audio of the call, including other people's voices, to a cloud service for transcription. Tell the other people on the call and get their consent where the law requires it, and follow the rules of your organization and of the meeting. Only capture material you are allowed to use.\n\nAI responses may be inaccurate. Check important answers before relying on them. Report response by email prepares a draft for you to review and redact before sending.\n\nFree installation; a valid access token is required. A free website trial, when available, includes three sessions of up to 10 minutes each. Continued use requires a paid plan. Checkout always charges in Indian rupees: INR 2,049 per monthly cycle, renewing automatically for up to 120 cycles, or INR 14,000 prepaid for 365 days without automatic renewal. Outside India the website shows approximate US dollar prices (about USD 22 monthly or USD 152 yearly); review the final INR charge before paying. Cancel monthly renewal through Manage my billing on the Access page; the current paid period stays available. Uninstalling does not cancel a subscription. Paid access has no session-count quota or fixed session length. Service-protection limits apply, including 10,000 managed AI requests per rolling 24 hours; provider and network availability also apply. Internet is required.\n\nThe Store build encrypts local records with AES-256-GCM using a Windows-protected key. Exports may be unencrypted. Cloud processing is subject to provider terms. Updates come through Microsoft Store.",
     "features": [
-        "Selectable speaker, microphone, combined and no-audio session modes",
-        "Screen analysis and document context",
-        "Adjustable overlay and keyboard shortcuts",
-        "Session history and export",
-        "Privacy and local-data controls"
+        "Live replies and talking points during client meetings, board meetings and sales calls, based on what is being discussed",
+        "Private on-screen window that is left out of screen shares, recordings and screenshots (depends on the capture tool)",
+        "Modes for business meetings, sales calls, negotiations and presentations, plus interview and exam practice",
+        "Add notes, PDF or DOCX briefs and custom instructions before the call",
+        "Speaker, microphone, combined or no-audio capture, plus questions about what is on your screen",
+        "Session history with export and delete; local records encrypted in the Store build",
+        "Adjustable overlay, click-through mode and keyboard shortcuts"
     ],
     "supportEmail": "admin@builtbygsv.in",
     "supportPhone": "+91 8438365095",
     "privacyUrl": "https://www.hintio.tech/privacy",
     "supportUrl": "https://www.hintio.tech/contact",
     "capabilityJustifications": {
-        "runFullTrust": "Electron desktop app uses normal user-level desktop window, global shortcut, screen/audio capture and native module APIs. It does not request administrator elevation.",
+        "runFullTrust": "Electron desktop app uses normal user-level desktop window, global shortcut, screen/audio capture APIs. It does not request administrator elevation.",
         "microphone": "Captures microphone audio only in a user-selected microphone-enabled session mode.",
-        "internetClient": "Validates access tokens, sends selected context to configured AI providers and downloads optional local models."
+        "internetClient": "Validates access tokens and sends the selected call audio, screenshots and context to the Hintio gateway, which forwards them to OpenAI and Groq."
     },
     "reviewerRequirements": [
         "Supply working temporary access token privately in Partner Center certification notes",
         "Keep backend reachable and provide adequate test credits",
-        "Explain screen/audio consent and each capture mode",
+        "Explain screen/audio consent, the reminder to get consent from other people on the call, and each capture mode",
         "Complete service pricing disclosure, age ratings and availability before submission",
         "Publish matching privacy information.",
         "Complete live generative AI declaration and IARC questionnaire.",
@@ -33,14 +35,15 @@
     "screenshotStatus": "Five actual-component 1600x1000 PNG captures using test-only native bridges and synthetic content. Installed Store runtime unverified.",
     "publisherDisplayName": "BuiltbyGSV",
     "language": "en-US",
-    "shortDescription": "A desktop AI assistant with selected screen, audio and document context.",
-    "keywords": ["AI assistant", "desktop assistant", "document context", "meeting notes", "screen analysis", "session history"],
+    "shortDescription": "Live AI pointers for client meetings, board meetings and sales calls, private to your screen.",
+    "keywords": ["meeting assistant", "sales call assistant", "AI meeting copilot", "cold calling", "board meeting", "live transcription", "interview practice"],
     "gettingStartedUrl": "https://www.hintio.tech/get-started",
     "usesLiveGenerativeAI": true,
     "purchaseDisclosure": {
         "appInstallPrice": "Free",
         "paidServiceRequired": true,
         "currency": "INR",
+        "displayPricesOutsideIndia": "The website shows approximate USD prices outside India (about USD 22 monthly, USD 152 yearly); checkout always charges INR.",
         "monthlyPriceOwnerConfirmed": 2049,
         "yearlyPriceOwnerConfirmed": 14000,
         "livePriceVerified": true,
@@ -58,7 +61,7 @@
         "realCapturedPaymentEndToEndTested": true,
         "billingVerificationComplete": true,
         "capturedPaymentTestEnvironment": "Razorpay Test mode only; no real-money charge",
-        "trial": "Website trial access, when available: three sessions, up to 15 minutes each. A valid trial token is required.",
+        "trial": "Website trial access, when available: three sessions, up to 10 minutes each (enforced by the server). A valid trial token is required.",
         "transactionProvider": "Razorpay hosted checkout; app does not collect raw card numbers."
     },
     "systemRequirements": {
@@ -68,7 +71,11 @@
         "access": "Valid paid access token",
         "microphone": "Optional, for microphone-enabled modes"
     },
-    "preparationVersion": "1.0.6",
+    "preparationVersion": "1.0.17",
+    "positioning": "Live assistant for client meetings, board meetings and sales calls. Interview and exam modes are described only as practice and revision.",
+    "ownerDecisionsBeforeSubmission": [
+        "Whether the Store build keeps the Exam Prep mode"
+    ],
     "ownerDeferredSecurityActions": [
         "Historical OpenAI/Groq credential replacement and revocation",
         "Separate live and sandbox Razorpay webhook signing secrets"

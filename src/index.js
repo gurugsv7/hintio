@@ -2,15 +2,15 @@ if (!process.windowsStore && require('electron-squirrel-startup')) {
     process.exit(0);
 }
 
-require('dotenv').config();
+// A .env file only configures development runs; an installed app never reads one.
+if (!require('electron').app.isPackaged) require('dotenv').config();
 
-const { app, BrowserWindow, shell, ipcMain, dialog, nativeImage, safeStorage, net } = require('electron');
+const { app, BrowserWindow, shell, ipcMain, dialog, safeStorage, net } = require('electron');
 const { UpdateService } = require('./utils/updates');
 const { isStoreDistribution, StoreUpdateService } = require('./utils/distribution');
 const { refreshWindowsIcon } = require('./utils/windowsIcon');
 const path = require('path');
 const fs = require('fs');
-const { execFileSync } = require('child_process');
 const { createWindow } = require('./utils/window');
 const { setupProviderRuntimeIpcHandlers, stopMacOSAudioCapture, sendToRenderer, clearRuntimeProviderSecrets } = require('./utils/providerRuntime');
 const storage = require('./storage');
@@ -21,15 +21,12 @@ const { url: supabaseUrl } = require('./utils/supabaseConfig');
 let recordUsage = null;
 let posthog = null;
 let analyticsFlushedOnQuit = false;
-const { initTelegramBot, startPolling, stopPolling } = require('./utils/telegramBot');
 const { enforceIpcRateLimit } = require('./utils/abuseProtection');
-const { sanitizeText, ensureSafeUrl, ensureFilePath, ensureSafeFilename, ensurePlainObject } = require('./utils/inputValidation');
+const { sanitizeText, ensureSafeUrl, ensureSafeFilename, ensurePlainObject } = require('./utils/inputValidation');
 
 let updateService = null;
 
-const providerSessionRef = { current: null };
 let mainWindow = null;
-let telegramPollingActive = false;
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 
 if (!hasSingleInstanceLock) {
@@ -79,61 +76,11 @@ function createMainWindow() {
             console.warn('[Hintio] Windows icon refresh failed:', error.message);
         }
     }
-    mainWindow = createWindow(sendToRenderer, providerSessionRef);
+    mainWindow = createWindow(sendToRenderer);
     if (windowsIcon) {
         mainWindow.setAppDetails({ appId: windowsIcon.appId, appIconPath: windowsIcon.iconPath, appIconIndex: 0 });
     }
     return mainWindow;
-}
-
-const LEGACY_UNINSTALL_KEY_CANDIDATES = ['GSV', 'CheatingDaddy', 'Cheating-Daddy', 'Cheating Daddy', 'cheating-daddy'];
-const LEGACY_INSTALL_PATH_PATTERN = /appdata\\local\\(?:gsv|cheatingdaddy|cheating-daddy|cheating daddy)\\update\.exe/i;
-
-function queryWindowsRegistry(args) {
-    try {
-        return execFileSync('reg', args, {
-            encoding: 'utf8',
-            windowsHide: true,
-        });
-    } catch (error) {
-        return '';
-    }
-}
-
-function extractRegistryValue(regQueryOutput, keyName) {
-    if (!regQueryOutput) return '';
-    const escapedKeyName = keyName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const matcher = new RegExp(`^\\s*${escapedKeyName}\\s+REG_\\w+\\s+(.+)$`, 'im');
-    const match = regQueryOutput.match(matcher);
-    return match?.[1]?.trim() || '';
-}
-
-function cleanupLegacyWindowsUninstallEntries() {
-    if (process.platform !== 'win32') return;
-
-    const uninstallRoot = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall';
-
-    for (const keyName of LEGACY_UNINSTALL_KEY_CANDIDATES) {
-        const keyPath = `${uninstallRoot}\\${keyName}`;
-        const keyDetails = queryWindowsRegistry(['query', keyPath]);
-        if (!keyDetails) continue;
-
-        const displayName = extractRegistryValue(queryWindowsRegistry(['query', keyPath, '/v', 'DisplayName']), 'DisplayName');
-        const publisher = extractRegistryValue(queryWindowsRegistry(['query', keyPath, '/v', 'Publisher']), 'Publisher');
-        const uninstallString = extractRegistryValue(queryWindowsRegistry(['query', keyPath, '/v', 'UninstallString']), 'UninstallString');
-        const isKnownLegacyPublisher = /sohzm/i.test(publisher);
-        const isKnownLegacyName = /(gsv|cheating\s*daddy|cheating-daddy|cheatingdaddy)/i.test(displayName || keyName);
-        const isKnownLegacyInstallPath = LEGACY_INSTALL_PATH_PATTERN.test(uninstallString);
-
-        if (!isKnownLegacyPublisher && !isKnownLegacyName && !isKnownLegacyInstallPath) {
-            continue;
-        }
-
-        const deleteResult = queryWindowsRegistry(['delete', keyPath, '/f']);
-        if (deleteResult) {
-            console.log(`Removed legacy uninstall entry: ${keyPath}`);
-        }
-    }
 }
 
 function setupUpdateNotices() {
@@ -158,8 +105,7 @@ function setupUpdateNotices() {
 app.whenReady().then(async () => {
     if (!hasSingleInstanceLock) return;
 
-    if (!isStoreDistribution(app)) cleanupLegacyWindowsUninstallEntries();
-    else {
+    if (isStoreDistribution(app)) {
         const directory = path.join(app.getPath('userData'), 'hintio-config');
         storage.configureStorageRoot(directory);
         try {
@@ -184,39 +130,6 @@ app.whenReady().then(async () => {
         );
         app.quit();
         return;
-    }
-
-    // Initialize Telegram bot if credentials are available
-    const telegramToken = process.env.TELEGRAM_BOT_TOKEN;
-    const telegramUserId = process.env.TELEGRAM_USER_ID ? parseInt(process.env.TELEGRAM_USER_ID, 10) : null;
-    if (telegramToken) {
-        const botInitialized = initTelegramBot(telegramToken, telegramUserId, sendToRenderer);
-        if (botInitialized) {
-            startPolling(
-                2000,
-                (base64, caption, metadata) => {
-                    if (mainWindow) {
-                        mainWindow.webContents.send('telegram-image-received', {
-                            base64: base64,
-                            caption: caption,
-                            metadata: metadata,
-                        });
-                    }
-                },
-                (text, metadata) => {
-                    if (mainWindow) {
-                        mainWindow.webContents.send('telegram-text-received', {
-                            text: text,
-                            metadata: metadata,
-                        });
-                    }
-                }
-            );
-            telegramPollingActive = true;
-            console.log('[Telegram] Integration initialized and polling started');
-        }
-    } else {
-        console.log('[Telegram] No bot token configured, Telegram integration disabled');
     }
 
     // Trigger screen recording permission prompt on macOS if not already granted
@@ -265,7 +178,7 @@ app.whenReady().then(async () => {
 
     createMainWindow();
     setupUpdateNotices();
-    setupProviderRuntimeIpcHandlers(providerSessionRef, {
+    setupProviderRuntimeIpcHandlers({
         assertSessionAllowed: async () => {
             await updateService.assertSessionAllowed();
             if (!storage.getConfig().cloudConsent)
@@ -292,10 +205,6 @@ app.on('before-quit', event => {
         return;
     }
     stopMacOSAudioCapture();
-    if (telegramPollingActive) {
-        stopPolling();
-        telegramPollingActive = false;
-    }
     clearRuntimeProviderSecrets();
     try {
         const creds = storage.getCredentials();
@@ -370,102 +279,6 @@ function setupStorageIpcHandlers() {
             return { success: true };
         } catch (error) {
             console.error('Error clearing provider secrets:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('storage:get-api-key', async () => {
-        try {
-            return { success: true, data: storage.getApiKey() };
-        } catch (error) {
-            console.error('Error getting API key:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('storage:set-api-key', async (event, apiKey) => {
-        try {
-            storage.setApiKey(apiKey);
-            return { success: true };
-        } catch (error) {
-            console.error('Error setting API key:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('storage:get-groq-api-key', async () => {
-        try {
-            return { success: true, data: storage.getGroqApiKey() };
-        } catch (error) {
-            console.error('Error getting Groq API key:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('storage:set-groq-api-key', async (event, groqApiKey) => {
-        try {
-            storage.setGroqApiKey(groqApiKey);
-            return { success: true };
-        } catch (error) {
-            console.error('Error setting Groq API key:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    // ============ AZURE SPEECH (STT) + GEMINI MODEL ============
-    ipcMain.handle('storage:get-azure-api-key', async () => {
-        try {
-            return { success: true, data: storage.getAzureApiKey() };
-        } catch (error) {
-            console.error('Error getting Azure API key:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('storage:set-azure-api-key', async (event, azureApiKey) => {
-        try {
-            storage.setAzureApiKey(azureApiKey);
-            return { success: true };
-        } catch (error) {
-            console.error('Error setting Azure API key:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('storage:get-azure-endpoint', async () => {
-        try {
-            return { success: true, data: storage.getAzureEndpoint() };
-        } catch (error) {
-            console.error('Error getting Azure endpoint:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('storage:set-azure-endpoint', async (event, azureEndpoint) => {
-        try {
-            storage.setAzureEndpoint(azureEndpoint);
-            return { success: true };
-        } catch (error) {
-            console.error('Error setting Azure endpoint:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('storage:get-gemini-model', async () => {
-        try {
-            return { success: true, data: storage.getGeminiModel() };
-        } catch (error) {
-            console.error('Error getting Gemini model:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('storage:set-gemini-model', async (event, geminiModel) => {
-        try {
-            storage.setGeminiModel(geminiModel);
-            return { success: true };
-        } catch (error) {
-            console.error('Error setting Gemini model:', error);
             return { success: false, error: error.message };
         }
     });
@@ -561,66 +374,6 @@ function setupStorageIpcHandlers() {
         }
     });
 
-    ipcMain.handle('storage:delete-session', async (event, sessionId) => {
-        try {
-            storage.deleteSession(sessionId);
-            return { success: true };
-        } catch (error) {
-            console.error('Error deleting session:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('storage:delete-all-sessions', async () => {
-        try {
-            storage.deleteAllSessions();
-            return { success: true };
-        } catch (error) {
-            console.error('Error deleting all sessions:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    // ============ LIMITS ============
-    ipcMain.handle('storage:get-today-limits', async () => {
-        try {
-            return { success: true, data: storage.getTodayLimits() };
-        } catch (error) {
-            console.error('Error getting today limits:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    // ============ VOICE PROFILE ============
-    ipcMain.handle('storage:get-voice-profile', async () => {
-        try {
-            return { success: true, data: storage.getVoiceProfile() };
-        } catch (error) {
-            console.error('Error getting voice profile:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('storage:save-voice-profile', async (event, profile) => {
-        try {
-            storage.saveVoiceProfile(profile);
-            return { success: true };
-        } catch (error) {
-            console.error('Error saving voice profile:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('storage:delete-voice-profile', async () => {
-        try {
-            storage.deleteVoiceProfile();
-            return { success: true };
-        } catch (error) {
-            console.error('Error deleting voice profile:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
     // ============ CLEAR ALL ============
     ipcMain.handle('storage:clear-all', async () => {
         try {
@@ -662,16 +415,6 @@ function setupGeneralIpcHandlers() {
             console.error('Error opening external URL:', error);
             return { success: false, error: error.message };
         }
-    });
-
-    // Debug logging from renderer
-    ipcMain.on('log-message', (event, msg) => {
-        const safeMessage = sanitizeText(String(msg || ''), {
-            fieldName: 'log message',
-            maxLength: 3000,
-            allowEmpty: true,
-        });
-        console.log(safeMessage);
     });
 
     // Open a native file picker filtered to PDF / DOCX
@@ -721,45 +464,6 @@ function setupGeneralIpcHandlers() {
             return { success: true, filePath };
         } catch (error) {
             console.error('Error saving text file:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('send-telegram-image', async (event, payload = {}) => {
-        try {
-            ensurePlainObject(payload, 'send-telegram-image payload');
-
-            const base64Image = String(payload.base64 || '').trim();
-            if (!base64Image) {
-                return { success: false, error: 'Missing image data' };
-            }
-
-            const caption = sanitizeText(String(payload.caption || 'Telegram image analysis'), {
-                fieldName: 'image caption',
-                maxLength: 500,
-                multiline: true,
-            });
-
-            const buffer = Buffer.from(base64Image, 'base64');
-            if (!buffer || buffer.length < 500) {
-                return { success: false, error: 'Invalid image data' };
-            }
-
-            // Use the standard image analysis pipeline via providerRuntime
-            // This will leverage existing send-image-content handler
-            if (mainWindow && mainWindow.webContents) {
-                // Forward to renderer to use existing image analysis
-                mainWindow.webContents.send('telegram-image-received', {
-                    base64: base64Image,
-                    caption: caption,
-                    metadata: payload.metadata || {},
-                });
-                return { success: true, message: 'Image forwarded for analysis' };
-            }
-
-            return { success: false, error: 'Main window not available' };
-        } catch (error) {
-            console.error('Error handling telegram image:', error);
             return { success: false, error: error.message };
         }
     });

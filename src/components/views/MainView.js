@@ -163,6 +163,11 @@ export class MainView extends LitElement {
             line-height: 1.45;
         }
 
+        .consent-hint {
+            margin-top: 12px;
+            text-align: center;
+        }
+
         .hint a {
             color: inherit;
             font-weight: 600;
@@ -282,7 +287,6 @@ export class MainView extends LitElement {
         selectedProfile: { type: String },
         onProfileChange: { type: Function },
         isInitializing: { type: Boolean },
-        whisperDownloading: { type: Boolean },
         _token: { state: true },
         _tokenErrorMessage: { state: true },
         _showUpgradeDialog: { state: true },
@@ -295,7 +299,6 @@ export class MainView extends LitElement {
         this.selectedProfile = 'interview';
         this.onProfileChange = () => {};
         this.isInitializing = false;
-        this.whisperDownloading = false;
 
         this._token = '';
         this._tokenErrorMessage = '';
@@ -417,6 +420,10 @@ export class MainView extends LitElement {
                 <div class="actions">
                     <button class="start-button ${this.isInitializing ? 'disabled' : ''}" @click=${() => this._handleStart()}>Start Session</button>
                 </div>
+                <p class="hint consent-hint">
+                    Hintio transcribes everyone on the call, not just you. Tell the other people on the call and get their consent where the law
+                    requires it.
+                </p>
             </div>
 
             ${
@@ -431,9 +438,9 @@ export class MainView extends LitElement {
                                           class="contact-number"
                                           href=${SUPPORT_EMAIL_URL}
                                           @click=${event => {
-                                          event.preventDefault();
-                                          this.onExternalLink(SUPPORT_EMAIL_URL);
-                                      }}
+                                              event.preventDefault();
+                                              this.onExternalLink(SUPPORT_EMAIL_URL);
+                                          }}
                                           >${SUPPORT_EMAIL}</a
                                       >
                                       or message
@@ -441,9 +448,9 @@ export class MainView extends LitElement {
                                           class="contact-number"
                                           href=${SUPPORT_WHATSAPP_URL}
                                           @click=${event => {
-                                          event.preventDefault();
-                                          this.onExternalLink(SUPPORT_WHATSAPP_URL);
-                                      }}
+                                              event.preventDefault();
+                                              this.onExternalLink(SUPPORT_WHATSAPP_URL);
+                                          }}
                                           >${SUPPORT_PHONE}</a
                                       >
                                       on WhatsApp for help with desktop access.

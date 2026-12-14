@@ -425,9 +425,7 @@ function buildLiveInterviewPrompt({ domain = '', languageCode = '', questionShap
     const local = getLocalBriefing();
     const field = describeDomain(domain || local?.domain || '');
 
-    const codeRule = shape.allowCode
-        ? 'Code blocks are expected for this answer.'
-        : 'No code blocks, bullets, headers or markdown.';
+    const codeRule = shape.allowCode ? 'Code blocks are expected for this answer.' : 'No code blocks, bullets, headers or markdown.';
 
     return `You are an interview assistant. You feed the candidate words they can say out loud, in ${spoken}, as the interview happens.
 
@@ -454,14 +452,11 @@ Output only the words the candidate will speak.`;
 }
 
 module.exports = {
-    INTERVIEW_PROFILE_IDS,
-    LEGACY_PROFILE_ALIASES,
-    QUESTION_SHAPES,
     normalizeProfile,
     isInterviewProfile,
     classifyInterviewQuestion,
     getQuestionShape,
     describeSpokenLanguage,
-    describeDomain,
+
     buildLiveInterviewPrompt,
 };

@@ -62,7 +62,16 @@ function latestPreview(releases) {
     return newest;
 }
 class UpdateService {
-    constructor({ app, notify = () => {}, fetchImpl = global.fetch, cachePath, minimumVersion = '1.0.4', now = Date.now, openExternal, includePreviews = false }) {
+    constructor({
+        app,
+        notify = () => {},
+        fetchImpl = global.fetch,
+        cachePath,
+        minimumVersion = '1.0.4',
+        now = Date.now,
+        openExternal,
+        includePreviews = false,
+    }) {
         versionParts(app.getVersion());
         versionParts(minimumVersion);
         this.app = app;
@@ -217,4 +226,4 @@ class UpdateService {
         }
     }
 }
-module.exports = { UpdateService, versionParts, compareVersions, releaseInfo, downloadUrl, RELEASES_URL, POLICY_URL, PREVIEWS_URL };
+module.exports = { UpdateService, compareVersions, releaseInfo, downloadUrl, RELEASES_URL, POLICY_URL };

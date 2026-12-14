@@ -213,8 +213,6 @@ function isFailoverStatus(status) {
 module.exports = {
     LlmKeyPool,
     parseApiKeys,
-    parseRetryDelayMs,
-    isDailyQuotaError,
+
     isFailoverStatus,
-    DEFAULT_REQUESTS_PER_MINUTE,
 };

@@ -3,46 +3,9 @@ const path = require('path');
 
 const rootDir = path.resolve(__dirname, '..');
 const appDir = path.join(rootDir, 'out', 'Hintio-win32-x64');
-const requiredTopLevelFiles = [
-    'Hintio.exe',
-    'ffmpeg.dll',
-    'd3dcompiler_47.dll',
-];
-
-const optionalTopLevelRuntimeFiles = [
-    'vcruntime140.dll',
-    'vcruntime140_1.dll',
-    'msvcp140.dll',
-];
-
-const requiredRuntimePaths = [
-    path.join('resources', 'app.asar'),
-    path.join('resources', 'app.asar.unpacked', 'node_modules', 'onnxruntime-node', 'bin'),
-];
-
-function missingEntries(base, entries) {
-    return entries.filter(entry => !fs.existsSync(path.join(base, entry)));
-}
-
-function findFilesRecursively(base, predicate) {
-    if (!fs.existsSync(base)) return [];
-    const results = [];
-    const stack = [base];
-
-    while (stack.length > 0) {
-        const current = stack.pop();
-        const stat = fs.statSync(current);
-        if (stat.isDirectory()) {
-            for (const child of fs.readdirSync(current)) {
-                stack.push(path.join(current, child));
-            }
-        } else if (predicate(current)) {
-            results.push(current);
-        }
-    }
-
-    return results;
-}
+const requiredEntries = ['Hintio.exe', 'ffmpeg.dll', 'd3dcompiler_47.dll', path.join('resources', 'app.asar')];
+// Packages the app no longer uses. Finding them means the build picked up stale dependencies.
+const removedPackages = ['onnxruntime-node', 'onnxruntime-web', '@huggingface', '@google', 'microsoft-cognitiveservices-speech-sdk', 'ollama'];
 
 function main() {
     if (!fs.existsSync(appDir)) {
@@ -51,49 +14,25 @@ function main() {
         process.exit(1);
     }
 
-    const missingTopLevel = missingEntries(appDir, requiredTopLevelFiles);
-    const missingOptionalRuntime = missingEntries(appDir, optionalTopLevelRuntimeFiles);
-    const missingRuntime = missingEntries(appDir, requiredRuntimePaths);
-
-    const onnxBinDir = path.join(appDir, 'resources', 'app.asar.unpacked', 'node_modules', 'onnxruntime-node', 'bin');
-    const onnxBindingFiles = findFilesRecursively(onnxBinDir, filePath => path.basename(filePath).toLowerCase() === 'onnxruntime_binding.node');
-    const onnxWindowsDlls = findFilesRecursively(onnxBinDir, filePath => path.basename(filePath).toLowerCase() === 'onnxruntime.dll');
-
     const failures = [];
+    const missing = requiredEntries.filter(entry => !fs.existsSync(path.join(appDir, entry)));
+    if (missing.length > 0) failures.push(`Missing packaged files:\n- ${missing.join('\n- ')}`);
 
-    if (missingTopLevel.length > 0) {
-        failures.push(`Missing top-level runtime files:\n- ${missingTopLevel.join('\n- ')}`);
-    }
-
-    if (missingRuntime.length > 0) {
-        failures.push(`Missing required runtime paths:\n- ${missingRuntime.join('\n- ')}`);
-    }
-
-    if (onnxBindingFiles.length === 0) {
-        failures.push('No onnxruntime binding binary found in app.asar.unpacked.');
-    }
-
-    if (onnxWindowsDlls.length === 0) {
-        failures.push('No onnxruntime.dll found in app.asar.unpacked.');
-    }
+    const asar = require('@electron/asar');
+    const entries = asar.listPackage(path.join(appDir, 'resources', 'app.asar'));
+    const stale = removedPackages.filter(name => entries.some(entry => entry.replace(/\\/g, '/').startsWith(`/node_modules/${name}`)));
+    if (stale.length > 0) failures.push(`Unused packages were bundled:\n- ${stale.join('\n- ')}`);
+    if (fs.existsSync(path.join(appDir, 'resources', 'app.asar.unpacked')))
+        failures.push('Unexpected app.asar.unpacked folder: the app has no native modules.');
 
     if (failures.length > 0) {
         console.error('[verify] Windows package verification failed.');
-        for (const failure of failures) {
-            console.error(`\n${failure}`);
-        }
+        for (const failure of failures) console.error(`\n${failure}`);
         process.exit(1);
     }
 
     console.log('[verify] Windows package verification passed.');
     console.log(`[verify] Checked app directory: ${appDir}`);
-    console.log(`[verify] Found ${onnxBindingFiles.length} onnxruntime binding file(s) and ${onnxWindowsDlls.length} onnxruntime.dll file(s).`);
-
-    if (missingOptionalRuntime.length > 0) {
-        console.warn('[verify] Warning: Visual C++ runtime DLLs are not bundled in this package.');
-        console.warn('[verify] Some clean Windows machines may require Microsoft Visual C++ Redistributable (x64).');
-        console.warn(`[verify] Missing optional runtime files:\n- ${missingOptionalRuntime.join('\n- ')}`);
-    }
 }
 
 main();

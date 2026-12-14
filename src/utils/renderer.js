@@ -20,91 +20,6 @@ let currentImageQuality = 'medium'; // Store current image quality for manual sc
 let pendingDualScreenshotBase64List = [];
 let dualScreenshotTimeoutHandle = null;
 let dualScreenshotRequestInFlight = false;
-let pendingTelegramImagesBuffer = [];
-let telegramImageTimeoutHandle = null;
-let telegramImageRequestInFlight = false;
-const TELEGRAM_IMAGE_COLLECTION_WAIT_MS = 500; // Wait 500ms for additional images
-const TELEGRAM_MULTI_IMAGE_PROMPT_PREFIX = `You are receiving MULTIPLE images from Telegram (same question sent as separate images).
-Treat all images as a single combined context and answer based on the complete question across images.
-If text/content is split across images, merge it logically before answering.
-
-`;
-
-// ============ TELEGRAM DEBUG ERROR DETECTION ============
-/**
- * Analyze base64 image for error indicators
- * Returns: { hasError: boolean, confidence: number 0-1, indicators: Array }
- */
-function detectErrorIndicatorsInImage(base64String) {
-    try {
-        // Decode first chunk to analyze
-        atob(base64String.slice(0, 10000));
-
-        // Look for red color indicators in JPEG (rough heuristic based on JPEG structure)
-        // This is a simple heuristic - red components often dominate in error screenshots
-        const redIndicators = [];
-
-        // Check for common error keywords that might appear in JPEG metadata or text regions
-        // (Note: Full JPEG analysis would require actual image parsing library)
-        // For now, we'll use a simpler heuristic based on image characteristics
-
-        // Indicator 1: JPEG file size - error screenshots often have certain characteristics
-        const sizeKB = base64String.length / 1024;
-        if (sizeKB < 20) {
-            // Very small images might be error messages or focused error areas
-            redIndicators.push('small_file_size');
-        }
-
-        // Indicator 2: Check if first few bytes match JPEG header
-        if (!base64String.startsWith('/9j/')) {
-            redIndicators.push('not_valid_jpeg');
-        }
-
-        // Conservative approach: if we detect any indicators, flag it for manual review
-        // In production, you'd use vision-based analysis or ML model
-        const hasError = redIndicators.length > 0;
-        const confidence = redIndicators.length === 0 ? 0 : 0.3; // Low confidence for now
-
-        console.log(`[TELEGRAM DEBUG] Error analysis - indicators: ${JSON.stringify(redIndicators)}, confidence: ${confidence}`);
-
-        return {
-            hasError: hasError,
-            confidence: confidence,
-            indicators: redIndicators,
-        };
-    } catch (error) {
-        console.error('[TELEGRAM DEBUG] Error analyzing image:', error);
-        return { hasError: false, confidence: 0, indicators: ['analysis_error'] };
-    }
-}
-
-/**
- * Send Telegram image in debug mode with previous code context
- */
-async function sendTelegramImageInDebugMode(base64, caption, metadata) {
-    if (telegramImageRequestInFlight) return;
-
-    console.log('[TELEGRAM DEBUG] Activating debug mode for error analysis');
-    telegramImageRequestInFlight = true;
-
-    try {
-        const previousCodeContext = buildPreviousCodeContext();
-        const debugPrompt = `${DEBUG_SCREENSHOT_PROMPT}${previousCodeContext}`;
-
-        const result = await requestImageAnalysis(
-            'Analyzing error in debug mode...',
-            {
-                images: [base64],
-                prompt: debugPrompt,
-                metadata: { source: 'telegram', mode: 'debug', ...metadata },
-            },
-            'Debug Error'
-        );
-        if (result.success) console.log('[TELEGRAM DEBUG] Debug analysis completed');
-    } finally {
-        telegramImageRequestInFlight = false;
-    }
-}
 let providerSecretsCache = null;
 let providerSecretsToken = '';
 let providerSecretsResolvedAt = 0;
@@ -157,44 +72,6 @@ const storage = {
         providerSecretsResolvedAt = 0;
         return this.setCredentials({ ...creds, cloudToken: accessToken });
     },
-    async getApiKey() {
-        const result = await ipcRenderer.invoke('storage:get-api-key');
-        return result.success ? result.data : '';
-    },
-    async setApiKey(apiKey) {
-        return ipcRenderer.invoke('storage:set-api-key', apiKey);
-    },
-    async getGroqApiKey() {
-        const result = await ipcRenderer.invoke('storage:get-groq-api-key');
-        return result.success ? result.data : '';
-    },
-    async setGroqApiKey(groqApiKey) {
-        return ipcRenderer.invoke('storage:set-groq-api-key', groqApiKey);
-    },
-
-    // Azure
-    async getAzureApiKey() {
-        const result = await ipcRenderer.invoke('storage:get-azure-api-key');
-        return result.success ? result.data : '';
-    },
-    async setAzureApiKey(azureApiKey) {
-        return ipcRenderer.invoke('storage:set-azure-api-key', azureApiKey);
-    },
-    async getAzureEndpoint() {
-        const result = await ipcRenderer.invoke('storage:get-azure-endpoint');
-        return result.success ? result.data : '';
-    },
-    async setAzureEndpoint(azureEndpoint) {
-        return ipcRenderer.invoke('storage:set-azure-endpoint', azureEndpoint);
-    },
-    async getGeminiModel() {
-        const result = await ipcRenderer.invoke('storage:get-gemini-model');
-        return result.success ? result.data : '';
-    },
-    async setGeminiModel(geminiModel) {
-        return ipcRenderer.invoke('storage:set-gemini-model', geminiModel);
-    },
-
     // Preferences
     async getPreferences() {
         const result = await ipcRenderer.invoke('storage:get-preferences');
@@ -228,34 +105,10 @@ const storage = {
     async saveSession(sessionId, data) {
         return ipcRenderer.invoke('storage:save-session', sessionId, data);
     },
-    async deleteSession(sessionId) {
-        return ipcRenderer.invoke('storage:delete-session', sessionId);
-    },
-    async deleteAllSessions() {
-        return ipcRenderer.invoke('storage:delete-all-sessions');
-    },
 
     // Clear all
     async clearAll() {
         return ipcRenderer.invoke('storage:clear-all');
-    },
-
-    // Voice profile
-    async getVoiceProfile() {
-        const result = await ipcRenderer.invoke('storage:get-voice-profile');
-        return result.success ? result.data : null;
-    },
-    async saveVoiceProfile(profile) {
-        return ipcRenderer.invoke('storage:save-voice-profile', profile);
-    },
-    async deleteVoiceProfile() {
-        return ipcRenderer.invoke('storage:delete-voice-profile');
-    },
-
-    // Limits
-    async getTodayLimits() {
-        const result = await ipcRenderer.invoke('storage:get-today-limits');
-        return result.success ? result.data : { flash: { count: 0 }, flashLite: { count: 0 } };
     },
 };
 
@@ -1042,125 +895,6 @@ async function sendPendingDualScreenshots(trigger = 'manual') {
     }
 }
 
-// ============ TELEGRAM MULTI-IMAGE HANDLING ============
-function clearPendingTelegramImageState() {
-    if (telegramImageTimeoutHandle) {
-        clearTimeout(telegramImageTimeoutHandle);
-        telegramImageTimeoutHandle = null;
-    }
-    pendingTelegramImagesBuffer = [];
-}
-
-function armTelegramImageTimeout() {
-    if (telegramImageTimeoutHandle) {
-        clearTimeout(telegramImageTimeoutHandle);
-    }
-    telegramImageTimeoutHandle = setTimeout(async () => {
-        if (!pendingTelegramImagesBuffer.length || telegramImageRequestInFlight) {
-            return;
-        }
-
-        // Send buffered images (even if only 1)
-        if (pendingTelegramImagesBuffer.length >= 1) {
-            await sendPendingTelegramImages('batch');
-            return;
-        }
-
-        clearPendingTelegramImageState();
-    }, TELEGRAM_IMAGE_COLLECTION_WAIT_MS);
-}
-
-async function sendPendingTelegramImages(trigger = 'manual') {
-    if (telegramImageRequestInFlight) return;
-    if (pendingTelegramImagesBuffer.length < 1) return;
-
-    const imagesToSend = pendingTelegramImagesBuffer.map(img => img.base64);
-    const allPrompts = pendingTelegramImagesBuffer.map(img => img.caption).filter(p => p);
-    const allMetadata = pendingTelegramImagesBuffer.map(img => img.metadata);
-
-    clearPendingTelegramImageState();
-
-    // ============ ERROR DETECTION + AUTO-DEBUG ============
-    console.log('[TELEGRAM DEBUG] Running error detection on buffered images...');
-    let detectedErrorInBatch = false;
-    let errorImageIndex = -1;
-
-    for (let i = 0; i < imagesToSend.length; i++) {
-        const analysis = detectErrorIndicatorsInImage(imagesToSend[i]);
-        if (analysis.hasError && analysis.confidence > 0.2) {
-            detectedErrorInBatch = true;
-            errorImageIndex = i;
-            console.log(`[TELEGRAM DEBUG] 🔴 ERROR DETECTED in image ${i + 1}: ${JSON.stringify(analysis.indicators)}`);
-            break; // Use first error image for debug mode
-        }
-    }
-
-    // If error detected, send in debug mode instead of regular prompt
-    if (detectedErrorInBatch && errorImageIndex >= 0) {
-        console.log(`[TELEGRAM DEBUG] 🔴 AUTO-ACTIVATING DEBUG MODE for image ${errorImageIndex + 1}/${imagesToSend.length}`);
-
-        if (telegramImageRequestInFlight) return;
-        telegramImageRequestInFlight = true;
-
-        try {
-            const previousCodeContext = buildPreviousCodeContext();
-            const debugPrompt = `${DEBUG_SCREENSHOT_PROMPT}${previousCodeContext}`;
-
-            hintio.setStatus('🔴 DEBUG MODE: Analyzing error in Telegram image...');
-            console.log('[TELEGRAM DEBUG] Sending with DEBUG_SCREENSHOT_PROMPT + previous code context');
-
-            const result = await ipcRenderer.invoke('send-image-content', {
-                images: [imagesToSend[errorImageIndex]],
-                prompt: debugPrompt,
-                metadata: {
-                    source: 'telegram',
-                    mode: 'debug',
-                    errorDetectedAt: errorImageIndex,
-                    totalImages: imagesToSend.length,
-                    ...allMetadata[errorImageIndex],
-                },
-            });
-
-            if (result.success) {
-                console.log('[TELEGRAM DEBUG] 🟢 Error analysis completed - debug context applied');
-            } else {
-                console.error('[TELEGRAM DEBUG] Failed:', result.error);
-                hintio.addNewResponse(`Debug Error: ${result.error}`);
-            }
-        } finally {
-            telegramImageRequestInFlight = false;
-        }
-        return;
-    }
-
-    // Normal flow: send all images together (no errors detected)
-    telegramImageRequestInFlight = true;
-
-    try {
-        // Combine prompts from multiple images
-        let combinedPrompt;
-        let statusText;
-        if (imagesToSend.length > 1) {
-            combinedPrompt = `${TELEGRAM_MULTI_IMAGE_PROMPT_PREFIX}Images in order:\n${allPrompts.map((p, i) => `${i + 1}. ${p}`).join('\n')}`;
-            statusText = `Analyzing ${imagesToSend.length} Telegram images...`;
-            console.log(`[TELEGRAM BATCH] Processing ${imagesToSend.length} images together (no errors detected)`);
-        } else {
-            combinedPrompt = allPrompts[0] || 'Analyze this image and provide detailed insights.';
-            statusText = 'Analyzing Telegram image...';
-            console.log(`[TELEGRAM] Processing single image (no errors detected)`);
-        }
-
-        const result = await requestImageAnalysis(statusText, {
-            images: imagesToSend,
-            prompt: combinedPrompt,
-            metadata: { source: 'telegram', batch: allMetadata },
-        });
-        if (result.success) console.log(`[TELEGRAM] ${trigger} multi-image response completed from ${result.model}`);
-    } finally {
-        telegramImageRequestInFlight = false;
-    }
-}
-
 async function captureFrameToBase64(imageQuality = null) {
     const quality = imageQuality || hintioApp?.selectedImageQuality || currentImageQuality;
 
@@ -1487,65 +1221,6 @@ ipcRenderer.on('save-screen-analysis', async (event, data) => {
     }
 });
 
-// Listen for Telegram image analysis requests
-ipcRenderer.on('telegram-image-received', async (event, data) => {
-    try {
-        const { base64, caption, metadata } = data;
-
-        if (!base64) {
-            console.error('No image data in telegram-image-received event');
-            return;
-        }
-
-        console.log(`\n[TELEGRAM] Image received from Telegram`);
-        console.log(`[TELEGRAM] Caption present: ${Boolean(caption)}`);
-        console.log(`[TELEGRAM]   Image Size: ${(base64.length / 1024).toFixed(2)} KB`);
-        if (metadata?.userId) console.log(`[TELEGRAM]   From UserID: ${metadata.userId}`);
-        if (metadata?.timestamp) console.log(`[TELEGRAM]   Timestamp: ${new Date(metadata.timestamp * 1000).toISOString()}`);
-
-        // Buffer this image and wait for more
-        pendingTelegramImagesBuffer.push({
-            base64: base64,
-            caption: caption || 'Image from Telegram',
-            metadata: metadata,
-        });
-
-        console.log(`[TELEGRAM] Buffered image ${pendingTelegramImagesBuffer.length} - waiting ${TELEGRAM_IMAGE_COLLECTION_WAIT_MS}ms for more...`);
-        armTelegramImageTimeout();
-    } catch (error) {
-        console.error('Error handling telegram image:', error);
-    }
-});
-
-// Listen for Telegram text message requests
-ipcRenderer.on('telegram-text-received', async (event, data) => {
-    try {
-        const { text, metadata } = data;
-
-        if (!text || text.trim().length === 0) {
-            console.error('No text data in telegram-text-received event');
-            return;
-        }
-
-        console.log(`\n[TELEGRAM] Text message received from Telegram`);
-        console.log(`[TELEGRAM]   Text: "${text}"`);
-        if (metadata?.userId) console.log(`[TELEGRAM]   From UserID: ${metadata.userId}`);
-        if (metadata?.timestamp) console.log(`[TELEGRAM]   Timestamp: ${new Date(metadata.timestamp * 1000).toISOString()}`);
-
-        // Use the existing send-text-message pipeline with automatic profile detection
-        // This will route through the same system as user-typed text input
-        const result = await ipcRenderer.invoke('send-text-message', text, null);
-
-        if (!result?.success) {
-            console.error('Failed to process telegram text:', result?.error);
-        } else {
-            console.log('[TELEGRAM] Text sent for AI analysis');
-        }
-    } catch (error) {
-        console.error('Error handling telegram text:', error);
-    }
-});
-
 // Handle shortcuts based on current view
 function handleShortcut(shortcutKey) {
     console.log('[SHORTCUT] handleShortcut called with:', shortcutKey);
@@ -1627,7 +1302,7 @@ function handleShortcut(shortcutKey) {
 
         if (currentView === 'assistant') {
             console.log('[FOCUS DEBUG] View is assistant, finding element');
-            const assistantView = document.querySelector('assistant-view');
+            const assistantView = hintio.element()?.shadowRoot?.querySelector('assistant-view');
             console.log('[FOCUS DEBUG] assistantView element found:', !!assistantView);
 
             if (assistantView) {
@@ -1678,7 +1353,7 @@ function handleShortcut(shortcutKey) {
 
     if (shortcutKey === 'submit-text-input') {
         if (currentView === 'assistant') {
-            const assistantView = document.querySelector('assistant-view');
+            const assistantView = hintio.element()?.shadowRoot?.querySelector('assistant-view');
             if (assistantView && typeof assistantView.handleSendText === 'function') {
                 assistantView.handleSendText();
                 if (typeof assistantView.closeInputExpanded === 'function') {

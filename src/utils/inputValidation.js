@@ -1,7 +1,6 @@
 const path = require('path');
 
 const CONTROL_CHARS_REGEX = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
-const BASE64_REGEX = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const ACCESS_TOKEN_REGEX = /^[A-Za-z0-9_-]{6,256}$/;
 
 function isPlainObject(value) {
@@ -144,26 +143,6 @@ function ensureSafeFilename(value, fallback = 'export.txt') {
     return cleaned.length > 128 ? cleaned.slice(0, 128) : cleaned;
 }
 
-function ensureBase64(value, options = {}) {
-    const { fieldName = 'base64Data', minBytes = 1, maxBytes = 8 * 1024 * 1024 } = options;
-
-    if (typeof value !== 'string') {
-        throw new Error(`${fieldName} must be a base64 string`);
-    }
-
-    const clean = value.trim();
-    if (!clean || !BASE64_REGEX.test(clean)) {
-        throw new Error(`${fieldName} is not valid base64`);
-    }
-
-    const byteLength = Buffer.from(clean, 'base64').length;
-    if (byteLength < minBytes || byteLength > maxBytes) {
-        throw new Error(`${fieldName} size is out of allowed range`);
-    }
-
-    return clean;
-}
-
 function ensureProfile(value, fieldName = 'profile') {
     return ensureEnum(
         value,
@@ -190,7 +169,7 @@ module.exports = {
     isPlainObject,
     ensurePlainObject,
     sanitizeText,
-    ensureEnum,
+
     ensureBoolean,
     ensureNumber,
     ensureIntegerString,
@@ -198,7 +177,7 @@ module.exports = {
     ensureSafeUrl,
     ensureFilePath,
     ensureSafeFilename,
-    ensureBase64,
+
     ensureProfile,
     isValidAccessToken,
 };

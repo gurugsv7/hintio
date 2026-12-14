@@ -1,4 +1,3 @@
-const { GoogleGenAI, Modality } = require('@google/genai');
 const { BrowserWindow, ipcMain } = require('electron');
 const { spawn } = require('child_process');
 const { saveDebugAudio } = require('../audioUtils');
@@ -10,25 +9,10 @@ const {
     getQuestionShape,
     buildLiveInterviewPrompt,
 } = require('./interviewProfiles');
-const {
-    getAvailableModel,
-    incrementLimitCount,
-    getApiKey,
-    getGroqApiKey,
-    getAzureApiKey,
-    getAzureEndpoint,
-    getGeminiModel,
-    getInterviewDomain,
-    getCredentials,
-    incrementCharUsage,
-    getModelForToday,
-} = require('../storage');
-const supabaseConfig = require('./supabaseConfig');
+const { getGroqApiKey, getInterviewDomain, incrementCharUsage } = require('../storage');
 const { randomUUID } = require('node:crypto');
 const { gatewayRequest, gatewayJson, gatewayChat, gatewayTranscribe } = require('./managedGateway');
 let pendingGatewayRequest = null;
-const { connectCloud, sendCloudAudio, sendCloudText, sendCloudImage, closeCloud, isCloudActive, setOnTurnComplete } = require('./cloud');
-const azureStt = require('./azureStt');
 const speechStt = require('./speechStt');
 const { enforceIpcRateLimit, enforceNamedRateLimit, ensureStringWithinLimit, hashValue } = require('./abuseProtection');
 const { consumeOpenAIStream } = require('./sseParser');
@@ -44,34 +28,20 @@ const {
     fetchChatCompletionText: fetchLlmText,
 } = require('./llmProvider');
 
-// Lazy-loaded to avoid circular dependency (localai.js imports from providerRuntime.js)
-let _localai = null;
-function getLocalAi() {
-    if (!_localai) _localai = require('./localai');
-    return _localai;
-}
-
-// Provider mode: token-only
-let currentProviderMode = 'token';
-
 // Groq conversation history for context
 let groqConversationHistory = [];
 
 // Conversation tracking variables
 let currentSessionId = null;
-let currentTranscription = '';
 let conversationHistory = [];
 let screenAnalysisHistory = [];
 let currentProfile = null;
 let currentCustomPrompt = null;
-let isInitializingSession = false;
 let currentSystemPrompt = null;
-let currentVoiceProfile = null;
 let currentLanguage = '';
 let currentInterviewDomain = '';
 let runtimeProviderSecrets = null;
 let runtimeSecretsToken = '';
-let runtimeSecretsResolvedAt = 0;
 let lastAcceptedTranscriptNormalized = '';
 // The interviewer's current turn, as heard so far. Speech-to-text splits a long
 // question at a thinking pause, so a single question can arrive as two or three
@@ -87,12 +57,8 @@ let pendingReplacesLast = false;
 let trialSessionTimeoutHandle = null;
 let isTrialSessionTimedOut = false;
 
-const PROVIDER_SECRETS_CACHE_TTL_MS = 30 * 60 * 1000;
 const THREE_USAGE_SESSION_TIMEOUT_MS = 10 * 60 * 1000;
 const FAST_INTERVIEW_CUSTOM_CONTEXT_MAX_CHARS = 1400;
-const FAST_INTERVIEW_GROQ_HISTORY_TURNS = 4;
-const FAST_INTERVIEW_GEMMA_HISTORY_CHARS = 8000;
-const FAST_INTERVIEW_MAX_OUTPUT_TOKENS = 420;
 // "Why?", "Big-O?", "Explain closures." are real interview questions. A high
 // floor here drops exactly the turns where an instant answer matters most.
 const MIN_TURN_WORDS = 2;
@@ -143,18 +109,6 @@ const RATE_LIMIT_POLICIES = {
         max: 8,
         blockDurationMs: 15 * 60 * 1000,
         message: 'Too many login attempts. Please wait before trying again.',
-    },
-    calibrationTranscribe: {
-        windowMs: 5 * 60 * 1000,
-        max: 6,
-        blockDurationMs: 10 * 60 * 1000,
-        message: 'Too many calibration requests. Please try again in a few minutes.',
-    },
-    calibrationAnalyze: {
-        windowMs: 5 * 60 * 1000,
-        max: 10,
-        blockDurationMs: 10 * 60 * 1000,
-        message: 'Too many calibration analysis requests. Please try again shortly.',
     },
     initializeGemini: {
         windowMs: 10 * 60 * 1000,
@@ -373,13 +327,6 @@ const keyPools = {
  * across them and fails over instantly instead of stalling on a 429.
  */
 function getProviderKeys(providerId) {
-    if (providerId === 'gemini') {
-        const managed = runtimeProviderSecrets?.geminiApiKeys;
-        if (managed && managed.length) return parseApiKeys(managed);
-        if (runtimeProviderSecrets?.geminiApiKey) return parseApiKeys(runtimeProviderSecrets.geminiApiKey);
-        const stored = parseApiKeys(getApiKey());
-        if (stored.length) return stored;
-    }
     if (providerId === 'openai' && runtimeProviderSecrets?.openaiApiKeys?.length) {
         return parseApiKeys(runtimeProviderSecrets.openaiApiKeys);
     }
@@ -396,10 +343,6 @@ function getProviderModel(providerId) {
     const provider = getProvider(providerId);
     if (providerId === 'openai' && runtimeProviderSecrets?.openaiModel) {
         return runtimeProviderSecrets.openaiModel;
-    }
-    if (providerId === 'gemini') {
-        const configured = runtimeProviderSecrets?.geminiModel || getGeminiModel();
-        if (configured) return configured;
     }
     return (process.env[provider.envModel] || '').trim() || provider.defaultModel;
 }
@@ -444,36 +387,8 @@ function describeLlmConfig() {
     );
 }
 
-/**
- * One Gemini key, for the @google/genai SDK paths that manage their own
- * transport and so cannot use the failover loop. They still get load
- * spreading, which is what keeps them off the rate limit in the first place.
- */
-function acquireGeminiKey() {
-    keyPools.gemini.setKeys(getProviderKeys('gemini'));
-    const lease = keyPools.gemini.acquire();
-    return lease ? lease.key : '';
-}
-
-function getEffectiveApiKey() {
-    return getProviderKeys('gemini')[0] || '';
-}
-
 function getEffectiveGroqApiKey() {
     return runtimeProviderSecrets?.groqApiKey || getGroqApiKey();
-}
-
-function getEffectiveAzureApiKey() {
-    return runtimeProviderSecrets?.azureApiKey || getAzureApiKey();
-}
-
-function getEffectiveAzureEndpoint() {
-    return runtimeProviderSecrets?.azureEndpoint || getAzureEndpoint();
-}
-
-function hasManagedCloudToken() {
-    const cloudToken = runtimeProviderSecrets?.cloudToken || '';
-    return !!cloudToken.trim();
 }
 
 function clearRuntimeProviderSecrets() {
@@ -482,7 +397,6 @@ function clearRuntimeProviderSecrets() {
     runtimeProviderSecrets = null;
     pendingGatewayRequest = null;
     runtimeSecretsToken = '';
-    runtimeSecretsResolvedAt = 0;
 }
 
 async function resolveProviderSecrets(accessToken, options = {}) {
@@ -502,33 +416,11 @@ async function resolveProviderSecrets(accessToken, options = {}) {
     }
     runtimeProviderSecrets = result.data;
     runtimeSecretsToken = token;
-    runtimeSecretsResolvedAt = Date.now();
     return result;
 }
 
-function formatSpeakerResults(results) {
-    let text = '';
-    for (const result of results) {
-        if (result.transcript && result.speakerId) {
-            const speakerLabel = result.speakerId === 1 ? 'Interviewer' : 'Candidate';
-            text += `[${speakerLabel}]: ${result.transcript}\n`;
-        }
-    }
-    return text;
-}
-
-module.exports.formatSpeakerResults = formatSpeakerResults;
-
 // Audio capture variables
 let systemAudioProc = null;
-let messageBuffer = '';
-
-// Reconnection variables
-let isUserClosing = false;
-let sessionParams = null;
-let reconnectAttempts = 0;
-const MAX_RECONNECT_ATTEMPTS = 3;
-const RECONNECT_DELAY = 2000;
 
 // Incremented every time a new answer starts rendering. Deferred work
 // captures it and bails if the turn moved on, so a late rewrite cannot land on
@@ -551,7 +443,7 @@ function clearTrialSessionTimeout() {
     isTrialSessionTimedOut = false;
 }
 
-function startThreeUsageSessionTimeout(providerSessionRef) {
+function startThreeUsageSessionTimeout() {
     clearTrialSessionTimeout();
     trialSessionTimeoutHandle = setTimeout(async () => {
         isTrialSessionTimedOut = true;
@@ -566,36 +458,14 @@ function startThreeUsageSessionTimeout(providerSessionRef) {
             console.warn('Failed stopping STT on timeout:', error.message);
         }
 
-        if (providerSessionRef?.current) {
-            try {
-                await providerSessionRef.current.close();
-            } catch (error) {
-                console.warn('Failed closing provider session on timeout:', error.message);
-            }
-            providerSessionRef.current = null;
-        }
-
         sendToRenderer('new-response', 'User timedout');
         sendToRenderer('update-status', 'User timedout');
     }, THREE_USAGE_SESSION_TIMEOUT_MS);
 }
 
-// Build context message for session restoration
-function buildContextMessage() {
-    const lastTurns = conversationHistory.slice(-20);
-    const validTurns = lastTurns.filter(turn => turn.transcription?.trim() && turn.ai_response?.trim());
-
-    if (validTurns.length === 0) return null;
-
-    const contextLines = validTurns.map(turn => `[Interviewer]: ${turn.transcription.trim()}\n[Your answer]: ${turn.ai_response.trim()}`);
-
-    return `Session reconnected. Here's the conversation so far:\n\n${contextLines.join('\n\n')}\n\nContinue from here.`;
-}
-
 // Conversation management functions
 function initializeNewSession(profile = null, customPrompt = null, language = '') {
     currentSessionId = Date.now().toString();
-    currentTranscription = '';
     conversationHistory = [];
     screenAnalysisHistory = [];
     groqConversationHistory = [];
@@ -721,28 +591,18 @@ function updateLastScreenAnalysis(response) {
     });
 }
 
-function resolveSelfHealProvider(preferredProvider = null) {
-    if (preferredProvider === 'gemini' || preferredProvider === 'groq') {
-        return preferredProvider;
-    }
-    if (hasLlmKey()) return 'llm';
-    if (hasGroqKey()) return 'groq';
-    return null;
-}
-
-async function schedulePostAnswerSelfHeal({ transcription, response, provider = null, persistType = null }) {
+async function schedulePostAnswerSelfHeal({ transcription, response, persistType = null }) {
     const baseText = String(response || '').trim();
     if (!baseText) return;
     if (!isLikelyCodingPrompt(transcription || '', baseText)) return;
 
-    const healProvider = resolveSelfHealProvider(provider);
-    if (!healProvider) return;
+    if (!hasLlmKey()) return;
 
     const seqAtSchedule = currentAnswerSeq;
 
     setTimeout(async () => {
         try {
-            const healed = await maybeHumanizeCodeResponse(transcription || '', baseText, healProvider);
+            const healed = await verifyCodeAnswer(transcription || '', baseText);
             const healedText = String(healed || '').trim();
             if (!healedText || healedText === baseText) return;
 
@@ -765,75 +625,6 @@ async function schedulePostAnswerSelfHeal({ transcription, response, provider = 
         }
     }, 1000);
 }
-
-function getCurrentSessionData() {
-    return {
-        sessionId: currentSessionId,
-        history: conversationHistory,
-    };
-}
-
-// â”€â”€ Intelligent auto-advance logic â”€â”€
-/**
- * Determines if a new response should auto-advance the UI or stay on current response.
- * In speaker-only mode, prevents jumping to follow-up questions until user answers first.
- * @param {string} newResponse - The new AI response text
- * @returns {boolean} true if should auto-advance, false if should wait for user answer
- */
-async function getEnabledTools() {
-    const tools = [];
-
-    // Check if Google Search is enabled (default: true)
-    const googleSearchEnabled = await getStoredSetting('googleSearchEnabled', 'true');
-    console.log('Google Search enabled:', googleSearchEnabled);
-
-    if (googleSearchEnabled === 'true') {
-        tools.push({ googleSearch: {} });
-        console.log('Added Google Search tool');
-    } else {
-        console.log('Google Search tool disabled');
-    }
-
-    return tools;
-}
-
-async function getStoredSetting(key, defaultValue) {
-    try {
-        const windows = BrowserWindow.getAllWindows();
-        if (windows.length > 0) {
-            // Try to get setting from renderer process localStorage
-            const value = await windows[0].webContents.executeJavaScript(`
-                (function() {
-                    try {
-                        if (typeof localStorage === 'undefined') {
-                            console.log('localStorage not available yet for ${key}');
-                            return '${defaultValue}';
-                        }
-                        const stored = localStorage.getItem('${key}');
-                        console.log('Retrieved setting ${key}:', stored);
-                        return stored || '${defaultValue}';
-                    } catch (e) {
-                        console.error('Error accessing localStorage for ${key}:', e);
-                        return '${defaultValue}';
-                    }
-                })()
-            `);
-            return value;
-        }
-    } catch (error) {
-        console.error('Error getting stored setting for', key, ':', error.message);
-    }
-    console.log('Using default value for', key, ':', defaultValue);
-    return defaultValue;
-}
-
-// helper to check if groq has been configured
-function hasGroqKey() {
-    const key = getEffectiveGroqApiKey();
-    return key && key.trim() !== '';
-}
-
-// helper to check if the Gemini LLM (AI Studio free tier) has been configured
 
 function compactFastContext(rawContext = '', maxChars = FAST_INTERVIEW_CUSTOM_CONTEXT_MAX_CHARS) {
     const normalized = String(rawContext || '')
@@ -872,22 +663,6 @@ function buildFastInterviewSystemPrompt(questionShape, customContext = '') {
     return `${finalPrompt}\n\n**REMEMBER: about ${questionShape.seconds} seconds of speech. Hold the shape above. Blank lines between parts. No paragraphs.**`;
 }
 
-function trimConversationHistoryForGemma(history, maxChars = 42000) {
-    if (!history || history.length === 0) return [];
-    let totalChars = 0;
-    const trimmed = [];
-
-    for (let i = history.length - 1; i >= 0; i--) {
-        const turn = history[i];
-        const turnChars = (turn.content || '').length;
-
-        if (totalChars + turnChars > maxChars) break;
-        totalChars += turnChars;
-        trimmed.unshift(turn);
-    }
-    return trimmed;
-}
-
 function stripThinkingTags(text) {
     return text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
 }
@@ -917,28 +692,6 @@ function isLikelyCodingPrompt(transcription = '', response = '') {
     return EXPLICIT_CODING_REQUEST.test(String(transcription || '').toLowerCase());
 }
 
-function buildCodeHumanizerMessages(transcription, draftResponse) {
-    return [
-        {
-            role: 'system',
-            content: `You are a code uniqueness rewriter. Rewrite the candidate answer to reduce plagiarism/code-similarity risk while preserving correctness.
-
-Rules:
-- Keep the same language and the same functional behavior.
-- Preserve output and complexity class unless a clearly better variant exists.
-- Avoid the most canonical textbook structure when a valid alternative exists.
-- Rename variables and helper names naturally (not random gibberish), and vary control-flow layout.
-- Keep the explanation concise and interview-spoken, then code.
-- Do not add unsafe hacks, dead code, or unnecessary libraries.
-- Return only the rewritten answer text.`,
-        },
-        {
-            role: 'user',
-            content: `Interview question/context:\n${transcription}\n\nDraft answer to rewrite:\n${draftResponse}`,
-        },
-    ];
-}
-
 function buildCodeVerifierMessages(transcription, candidateResponse) {
     return [
         {
@@ -963,70 +716,6 @@ Task:
     ];
 }
 
-async function humanizeCodeResponseWithGroq(groqApiKey, model, transcription, draftResponse) {
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-            Authorization: `Bearer ${groqApiKey}`,
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-            model,
-            messages: buildCodeHumanizerMessages(transcription, draftResponse),
-            stream: false,
-            temperature: 0.7,
-            top_p: 0.95,
-            max_tokens: 1024,
-        }),
-        signal: AbortSignal.timeout(45_000),
-    });
-
-    if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`Groq humanizer failed (${response.status}): ${errorText}`);
-    }
-
-    const payload = await response.json();
-    return (payload?.choices?.[0]?.message?.content || '').trim();
-}
-
-async function humanizeCodeResponseWithLlm(providers, transcription, draftResponse) {
-    return fetchLlmText({
-        providers,
-        messages: buildCodeHumanizerMessages(transcription, draftResponse),
-        temperature: 1,
-        maxTokens: OUTPUT_BUDGET.verify,
-        deeper: true,
-    });
-}
-
-async function verifyCodeResponseWithGroq(groqApiKey, model, transcription, candidateResponse) {
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-            Authorization: `Bearer ${groqApiKey}`,
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-            model,
-            messages: buildCodeVerifierMessages(transcription, candidateResponse),
-            stream: false,
-            temperature: 0.2,
-            top_p: 0.9,
-            max_tokens: 1024,
-        }),
-        signal: AbortSignal.timeout(45_000),
-    });
-
-    if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`Groq verifier failed (${response.status}): ${errorText}`);
-    }
-
-    const payload = await response.json();
-    return (payload?.choices?.[0]?.message?.content || '').trim();
-}
-
 // Verification is not latency-critical (it runs a second after the answer is
 // already on screen), so it gets a deeper reasoning budget than a spoken turn.
 async function verifyCodeResponseWithLlm(providers, transcription, candidateResponse) {
@@ -1039,204 +728,21 @@ async function verifyCodeResponseWithLlm(providers, transcription, candidateResp
     });
 }
 
-async function maybeHumanizeCodeResponse(transcription, draftResponse, provider) {
+async function verifyCodeAnswer(transcription, draftResponse) {
     if (!draftResponse || !isLikelyCodingPrompt(transcription, draftResponse)) {
         return draftResponse;
     }
 
     try {
-        if (provider === 'groq') {
-            const groqApiKey = getEffectiveGroqApiKey();
-            const model = getModelForToday();
-            if (!groqApiKey || !model) return draftResponse;
-            const verified = await verifyCodeResponseWithGroq(groqApiKey, model, transcription, draftResponse);
-            return verified || draftResponse;
-        }
-
-        if (provider === 'gemini') {
-            const providers = getLlmProviders();
-            if (!providers.length) return draftResponse;
-            const verified = await verifyCodeResponseWithLlm(providers, transcription, draftResponse);
-            return verified || draftResponse;
-        }
+        const providers = getLlmProviders();
+        if (!providers.length) return draftResponse;
+        const verified = await verifyCodeResponseWithLlm(providers, transcription, draftResponse);
+        return verified || draftResponse;
     } catch (error) {
         console.warn('Code verifier failed; using original response:', error.message);
     }
 
     return draftResponse;
-}
-
-function extractAzureRegion(endpoint = '') {
-    const match = String(endpoint).match(/[a-z0-9-]+\.(\w+)\.cognitiveservices\.azure\.com/i);
-    return match ? match[1] : null;
-}
-
-function extractJsonObject(text = '') {
-    const jsonMatch = String(text || '').match(/\{[\s\S]*\}/);
-    if (!jsonMatch) return null;
-    try {
-        return JSON.parse(jsonMatch[0]);
-    } catch {
-        return null;
-    }
-}
-
-async function transcribeCalibrationAudioSecure(accessToken, audioBase64, mimeType = 'audio/webm;codecs=opus', language = 'en-US') {
-    const resolved = await resolveProviderSecrets(accessToken, { consume: true });
-    return gatewayTranscribe(resolved.data.gatewayToken, Buffer.from(String(audioBase64 || ''), 'base64'), mimeType, language);
-}
-
-async function analyzeCalibrationProfileSecure(accessToken, prompt) {
-    await resolveProviderSecrets(accessToken, { consume: true });
-    const text = await fetchLlmText({ providers: getLlmProviders(), messages: [{ role: 'user', content: prompt }], maxTokens: 1500, deeper: true });
-    const profile = extractJsonObject(text);
-    if (!profile) throw new Error('Calibration returned no profile. Please retry.');
-    return profile;
-}
-
-async function sendToGroq(transcription) {
-    const groqApiKey = getEffectiveGroqApiKey();
-    if (!groqApiKey) {
-        console.log('No Groq API key configured, skipping Groq response');
-        return;
-    }
-
-    if (!transcription || transcription.trim() === '') {
-        console.log('Empty transcription, skipping Groq');
-        return;
-    }
-
-    const modelToUse = getModelForToday();
-    if (!modelToUse) {
-        console.log('All Groq daily limits exhausted');
-        sendToRenderer('update-status', 'Groq limits reached for today');
-        return;
-    }
-
-    console.log(`[Groq] Dispatching ${transcription.length} transcript chars (${modelToUse})`);
-
-    groqConversationHistory.push({
-        role: 'user',
-        content: transcription.trim(),
-    });
-
-    const isInterview = isInterviewProfile(currentProfile);
-    const questionShape = classifyInterviewQuestion(transcription);
-    const historyToSend = isInterview ? groqConversationHistory.slice(-FAST_INTERVIEW_GROQ_HISTORY_TURNS) : groqConversationHistory;
-    const systemPrompt = isInterview
-        ? buildFastInterviewSystemPrompt(questionShape, currentCustomPrompt)
-        : currentSystemPrompt || 'You are a helpful assistant.';
-    const systemPromptChars = systemPrompt.length;
-    const historyChars = historyToSend.reduce((sum, msg) => sum + (msg.content || '').length, 0);
-    const requestStartedAt = Date.now();
-    let firstTokenAt = 0;
-
-    logLatencyStart('Groq', {
-        model: modelToUse,
-        promptChars: systemPromptChars,
-        historyChars,
-        isInterview,
-    });
-
-    if (groqConversationHistory.length > 20) {
-        groqConversationHistory = groqConversationHistory.slice(-20);
-    }
-
-    try {
-        const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-                Authorization: `Bearer ${groqApiKey}`,
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                model: modelToUse,
-                messages: [{ role: 'system', content: systemPrompt }, ...historyToSend],
-                stream: true,
-                temperature: isInterview ? 0.25 : 0.3,
-                top_p: 0.85,
-                max_tokens: isInterview ? FAST_INTERVIEW_MAX_OUTPUT_TOKENS : 1024,
-            }),
-            signal: AbortSignal.timeout(45_000),
-        });
-
-        if (!response.ok) {
-            const errorText = await response.text();
-            console.error('Groq API error:', response.status, errorText);
-            logLatencyError('Groq', requestStartedAt, {
-                status: response.status,
-                promptChars: systemPromptChars,
-                historyChars,
-                isInterview,
-            });
-            sendToRenderer('update-status', `Groq error: ${response.status}`);
-            return;
-        }
-
-        let fullText = '';
-        let isFirst = true;
-
-        await consumeOpenAIStream(response.body, token => {
-            if (!firstTokenAt) firstTokenAt = Date.now();
-            fullText += token;
-            const displayText = formatInterviewAnswer(stripThinkingTags(fullText), questionShape);
-            if (displayText) {
-                sendToRenderer(isFirst ? 'new-response' : 'update-response', displayText);
-                isFirst = false;
-            }
-        });
-
-        const cleanedResponse = stripThinkingTags(fullText);
-        const finalResponse = await maybeHumanizeCodeResponse(transcription, cleanedResponse, 'groq');
-        const interviewResponse = isInterview ? formatInterviewAnswer(finalResponse, questionShape) : finalResponse;
-        if (finalResponse && finalResponse !== cleanedResponse) {
-            sendToRenderer(isFirst ? 'new-response' : 'update-response', interviewResponse);
-            isFirst = false;
-        }
-        const modelKey = modelToUse.split('/').pop();
-
-        const inputChars = systemPromptChars + historyChars;
-        const outputChars = interviewResponse.length;
-
-        incrementCharUsage('groq', modelKey, inputChars + outputChars);
-
-        if (finalResponse) {
-            groqConversationHistory.push({
-                role: 'assistant',
-                content: interviewResponse,
-            });
-
-            if (groqConversationHistory.length > (isInterview ? 12 : 20)) {
-                groqConversationHistory = groqConversationHistory.slice(isInterview ? -12 : -20);
-            }
-
-            saveConversationTurn(transcription, interviewResponse);
-            schedulePostAnswerSelfHeal({
-                transcription,
-                response: interviewResponse,
-                provider: 'groq',
-                persistType: 'conversation',
-            });
-        }
-
-        const totalMs = Date.now() - requestStartedAt;
-        const ttftMs = firstTokenAt ? firstTokenAt - requestStartedAt : totalMs;
-        console.log(
-            `[Latency][Groq] ttftMs=${ttftMs} totalMs=${totalMs} promptChars=${systemPromptChars} historyChars=${historyChars} isInterview=${isInterview}`
-        );
-
-        console.log(`Groq response completed (${modelToUse})`);
-        sendToRenderer('update-status', 'Listening...');
-    } catch (error) {
-        console.error('Error calling Groq API:', error);
-        logLatencyError('Groq', requestStartedAt, {
-            message: error.message || 'request_failed',
-            promptChars: systemPromptChars,
-            historyChars,
-            isInterview,
-        });
-        sendToRenderer('update-status', 'Groq error: ' + error.message);
-    }
 }
 
 // Compact interview prompt - keeps input tokens low for fast TTFT
@@ -1407,7 +913,6 @@ async function sendToGemini(transcription, options = {}) {
             schedulePostAnswerSelfHeal({
                 transcription,
                 response: interviewResponse,
-                provider: 'gemini',
                 persistType: 'conversation',
             });
         }
@@ -1605,7 +1110,7 @@ ${String(prompt || '')}`,
 
         console.log(`[VISION] Response complete: ${fullText.length} chars`);
 
-        let finalResponse = skipPostProcessing ? fullText : await maybeHumanizeCodeResponse(prompt || '', fullText, 'gemini');
+        let finalResponse = skipPostProcessing ? fullText : await verifyCodeAnswer(prompt || '', fullText);
 
         if (isDebugMode && !/===CODE_ISSUE_START===/i.test(finalResponse || '')) {
             const safeBody = String(finalResponse || fullText || '').trim();
@@ -1626,7 +1131,6 @@ ${String(prompt || '')}`,
             schedulePostAnswerSelfHeal({
                 transcription: prompt || '',
                 response: finalResponse || fullText,
-                provider: 'gemini',
                 persistType: 'screen',
             });
         }
@@ -1636,312 +1140,6 @@ ${String(prompt || '')}`,
         console.error('[VISION] Error sending image:', error);
         return { success: false, error: error.message };
     }
-}
-
-async function sendToGemma(transcription) {
-    const apiKey = acquireGeminiKey();
-    if (!apiKey) {
-        console.log('No Gemini API key configured');
-        return;
-    }
-
-    if (!transcription || transcription.trim() === '') {
-        console.log('Empty transcription, skipping Gemma');
-        return;
-    }
-
-    console.log(`[Gemma] Dispatching ${transcription.length} transcript chars`);
-
-    groqConversationHistory.push({
-        role: 'user',
-        content: transcription.trim(),
-    });
-
-    const isInterview = isInterviewProfile(currentProfile);
-    const questionShape = classifyInterviewQuestion(transcription);
-    const trimmedHistory = trimConversationHistoryForGemma(groqConversationHistory, isInterview ? FAST_INTERVIEW_GEMMA_HISTORY_CHARS : 42000);
-    const systemPrompt = isInterview
-        ? buildFastInterviewSystemPrompt(questionShape, currentCustomPrompt)
-        : currentSystemPrompt || 'You are a helpful assistant.';
-    const systemPromptChars = systemPrompt.length;
-    const historyChars = trimmedHistory.reduce((sum, msg) => sum + (msg.content || '').length, 0);
-    const requestStartedAt = Date.now();
-    let firstTokenAt = 0;
-
-    logLatencyStart('Gemma', {
-        model: 'gemma-3-27b-it',
-        promptChars: systemPromptChars,
-        historyChars,
-        isInterview,
-    });
-
-    try {
-        const ai = new GoogleGenAI({ apiKey: apiKey });
-
-        const messages = trimmedHistory.map(msg => ({
-            role: msg.role === 'assistant' ? 'model' : 'user',
-            parts: [{ text: msg.content }],
-        }));
-
-        const messagesWithSystem = [
-            { role: 'user', parts: [{ text: systemPrompt }] },
-            { role: 'model', parts: [{ text: 'Understood. I will follow these instructions.' }] },
-            ...messages,
-        ];
-
-        const response = await ai.models.generateContentStream({
-            model: 'gemma-3-27b-it',
-            contents: messagesWithSystem,
-        });
-
-        let fullText = '';
-        let isFirst = true;
-
-        for await (const chunk of response) {
-            const chunkText = chunk.text;
-            if (chunkText) {
-                if (!firstTokenAt) firstTokenAt = Date.now();
-                fullText += chunkText;
-                sendToRenderer(isFirst ? 'new-response' : 'update-response', formatInterviewAnswer(fullText, questionShape));
-                isFirst = false;
-            }
-        }
-
-        const inputChars = systemPromptChars + historyChars;
-        const outputChars = fullText.length;
-
-        incrementCharUsage('gemini', 'gemma-3-27b-it', inputChars + outputChars);
-
-        if (fullText.trim()) {
-            const interviewResponse = isInterview ? formatInterviewAnswer(fullText, questionShape) : fullText;
-            groqConversationHistory.push({
-                role: 'assistant',
-                content: interviewResponse.trim(),
-            });
-
-            if (groqConversationHistory.length > 40) {
-                groqConversationHistory = groqConversationHistory.slice(isInterview ? -16 : -40);
-            }
-
-            saveConversationTurn(transcription, interviewResponse);
-            schedulePostAnswerSelfHeal({
-                transcription,
-                response: interviewResponse,
-                provider: null,
-                persistType: 'conversation',
-            });
-        }
-
-        const totalMs = Date.now() - requestStartedAt;
-        const ttftMs = firstTokenAt ? firstTokenAt - requestStartedAt : totalMs;
-        console.log(
-            `[Latency][Gemma] ttftMs=${ttftMs} totalMs=${totalMs} promptChars=${systemPromptChars} historyChars=${historyChars} isInterview=${isInterview}`
-        );
-
-        console.log('Gemma response completed');
-        sendToRenderer('update-status', 'Listening...');
-    } catch (error) {
-        console.error('Error calling Gemma API:', error);
-        logLatencyError('Gemma', requestStartedAt, {
-            message: error.message || 'request_failed',
-            promptChars: systemPromptChars,
-            historyChars,
-            isInterview,
-        });
-        sendToRenderer('update-status', 'Gemma error: ' + error.message);
-    }
-}
-
-async function initializeLegacyLiveSession(apiKey, customPrompt = '', profile = 'interview', language = 'en-US', isReconnect = false) {
-    if (isInitializingSession) {
-        console.log('Session initialization already in progress');
-        return false;
-    }
-
-    isInitializingSession = true;
-    if (!isReconnect) {
-        sendToRenderer('session-initializing', true);
-    }
-
-    // Store params for reconnection
-    if (!isReconnect) {
-        sessionParams = { apiKey, customPrompt, profile, language };
-        reconnectAttempts = 0;
-    }
-
-    const client = new GoogleGenAI({
-        vertexai: false,
-        apiKey: apiKey,
-        httpOptions: { apiVersion: 'v1alpha' },
-    });
-
-    // Get enabled tools first to determine Google Search status
-    const enabledTools = await getEnabledTools();
-    const googleSearchEnabled = enabledTools.some(tool => tool.googleSearch);
-
-    // Load voice profile from storage for style adaptation
-    const { getVoiceProfile } = require('../storage');
-    currentVoiceProfile = getVoiceProfile();
-    const systemPrompt = getSystemPrompt(profile, customPrompt, googleSearchEnabled, currentVoiceProfile, {
-        domain: currentInterviewDomain,
-        languageCode: currentLanguage,
-    });
-    currentSystemPrompt = systemPrompt; // Store for Groq
-
-    // Initialize new conversation session only on first connect
-    if (!isReconnect) {
-        initializeNewSession(profile, customPrompt);
-    }
-
-    try {
-        const session = await client.live.connect({
-            model: 'gemini-live-2.5-flash-native-audio',
-            callbacks: {
-                onopen: function () {
-                    sendToRenderer('update-status', 'Live session connected');
-                },
-                onmessage: function (message) {
-                    if (message.serverContent?.inputTranscription?.results) {
-                        const results = message.serverContent.inputTranscription.results;
-                        currentTranscription += formatSpeakerResults(results);
-                    } else if (message.serverContent?.inputTranscription?.text) {
-                        const text = message.serverContent.inputTranscription.text;
-                        if (text.trim() !== '') {
-                            // If we can't determine speaker, assume it's continuation
-                            currentTranscription += text;
-                        }
-                    }
-
-                    // Fire Gemini as soon as user's speech turn ends â€” don't wait
-                    // for Gemini to generate any response (we don't use it).
-                    if (message.serverContent?.turnComplete) {
-                        if (currentTranscription.trim() !== '') {
-                            const transcriptionToSend = currentTranscription;
-                            currentTranscription = '';
-                            if (hasLlmKey()) {
-                                sendToGemini(transcriptionToSend);
-                            } else if (hasGroqKey()) {
-                                sendToGroq(transcriptionToSend);
-                            } else {
-                                sendToGemma(transcriptionToSend);
-                            }
-                        }
-                        messageBuffer = '';
-                        sendToRenderer('update-status', 'Listening...');
-                    }
-                },
-                onerror: function (e) {
-                    console.log('Session error:', e.message);
-                    sendToRenderer('update-status', 'Error: ' + e.message);
-                },
-                onclose: function (e) {
-                    console.log('Session closed:', e.reason);
-
-                    // Don't reconnect if user intentionally closed
-                    if (isUserClosing) {
-                        isUserClosing = false;
-                        sendToRenderer('update-status', 'Session closed');
-                        return;
-                    }
-
-                    // Attempt reconnection
-                    if (sessionParams && reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
-                        attemptReconnect();
-                    } else {
-                        sendToRenderer('update-status', 'Session closed');
-                    }
-                },
-            },
-            config: {
-                // TEXT modality only â€” Gemini transcribes audio but never synthesises
-                // an audio reply, so turnComplete fires as soon as speech ends.
-                responseModalities: [Modality.TEXT],
-                // Minimal input transcription â€” no diarization, no proactive audio.
-                // Diarization adds ~0.5-1s before turnComplete fires.
-                inputAudioTranscription: {},
-                contextWindowCompression: { slidingWindow: {} },
-                speechConfig: { languageCode: language },
-                // Tell Gemini not to generate any text reply either â€” just transcribe.
-                systemInstruction: {
-                    parts: [{ text: 'You are a transcription-only service. Never generate any response or reply. Only transcribe what is spoken.' }],
-                },
-            },
-        });
-
-        isInitializingSession = false;
-        if (!isReconnect) {
-            sendToRenderer('session-initializing', false);
-        }
-        return session;
-    } catch (error) {
-        console.error('Failed to initialize Gemini session:', error);
-        isInitializingSession = false;
-        if (!isReconnect) {
-            sendToRenderer('session-initializing', false);
-        }
-        return null;
-    }
-}
-
-async function attemptReconnect() {
-    reconnectAttempts++;
-    console.log(`Reconnection attempt ${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}`);
-
-    // Clear stale buffers
-    messageBuffer = '';
-    currentTranscription = '';
-    // Don't reset groqConversationHistory to preserve context across reconnects
-
-    sendToRenderer('update-status', `Reconnecting... (${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS})`);
-
-    // Wait before attempting
-    await new Promise(resolve => setTimeout(resolve, RECONNECT_DELAY));
-
-    try {
-        const session = await initializeLegacyLiveSession(
-            sessionParams.apiKey,
-            sessionParams.customPrompt,
-            sessionParams.profile,
-            sessionParams.language,
-            true // isReconnect
-        );
-
-        if (session && global.providerSessionRef) {
-            global.providerSessionRef.current = session;
-
-            // Restore context from conversation history via text message
-            const contextMessage = buildContextMessage();
-            if (contextMessage) {
-                try {
-                    console.log('Restoring conversation context...');
-                    await session.sendRealtimeInput({ text: contextMessage });
-                } catch (contextError) {
-                    console.error('Failed to restore context:', contextError);
-                    // Continue without context - better than failing
-                }
-            }
-
-            // Don't reset reconnectAttempts here - let it reset on next fresh session
-            sendToRenderer('update-status', 'Reconnected! Listening...');
-            console.log('Session reconnected successfully');
-            return true;
-        }
-    } catch (error) {
-        console.error(`Reconnection attempt ${reconnectAttempts} failed:`, error);
-    }
-
-    // If we still have attempts left, try again
-    if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
-        return attemptReconnect();
-    }
-
-    // Max attempts reached - notify frontend
-    console.log('Max reconnection attempts reached');
-    sendToRenderer('reconnect-failed', {
-        message: 'Tried 3 times to reconnect. Must be upstream/network issues. Try restarting or download updated app from site.',
-    });
-    sessionParams = null;
-    return false;
 }
 
 function killExistingSystemAudioDump() {
@@ -1975,7 +1173,7 @@ function killExistingSystemAudioDump() {
     });
 }
 
-async function startMacOSAudioCapture(providerSessionRef) {
+async function startMacOSAudioCapture() {
     if (process.platform !== 'darwin') return false;
 
     // Kill any existing SystemAudioDump processes first
@@ -2028,15 +1226,8 @@ async function startMacOSAudioCapture(providerSessionRef) {
 
             const monoChunk = CHANNELS === 2 ? convertStereoToMono(chunk) : chunk;
 
-            if (currentProviderMode === 'cloud') {
-                sendCloudAudio(monoChunk);
-            } else if (currentProviderMode === 'local') {
-                getLocalAi().processLocalAudio(monoChunk);
-            } else {
-                const base64Data = monoChunk.toString('base64');
-                if (speechStt.isSpeechSTTActive()) {
-                    speechStt.pushAudio(base64Data);
-                }
+            if (speechStt.isSpeechSTTActive()) {
+                speechStt.pushAudio(monoChunk.toString('base64'));
             }
 
             if (process.env.DEBUG_AUDIO) {
@@ -2088,123 +1279,7 @@ function stopMacOSAudioCapture() {
     }
 }
 
-async function sendAudioToLegacyLiveSession(base64Data, providerSessionRef) {
-    if (!providerSessionRef.current) return;
-
-    try {
-        process.stdout.write('.');
-        await providerSessionRef.current.sendRealtimeInput({
-            audio: {
-                data: base64Data,
-                mimeType: 'audio/pcm;rate=24000',
-            },
-        });
-    } catch (error) {
-        console.error('Error sending audio to Gemini:', error);
-    }
-}
-
-async function sendImageToLegacyHttp(base64Data, prompt) {
-    // Get available model based on rate limits
-    const model = getAvailableModel();
-
-    const apiKey = acquireGeminiKey();
-    if (!apiKey) {
-        return { success: false, error: 'No API key configured' };
-    }
-
-    try {
-        const ai = new GoogleGenAI({ apiKey: apiKey });
-
-        const contents = [
-            {
-                inlineData: {
-                    mimeType: 'image/jpeg',
-                    data: base64Data,
-                },
-            },
-            { text: prompt },
-        ];
-
-        // System instruction for excellent code and answers
-        const systemInstruction = `You provide direct, minimal answers.
-
-    Question detection:
-    - If one problem statement is followed by Input/Output/Example/Explanation blocks, treat it as ONE question.
-    - Only split into multiple questions if there are clearly independent prompts (Q1/Q2 or unrelated stems).
-
-    For MCQ questions: Answer with ONLY the letter/option, nothing else.
-    For code problems: Provide complete working code for the primary problem.
-    For math: Just the final answer.
-    For explanations: answer as 2-4 short pointers, each on its own line starting with "- ".
-    Each pointer is one speakable line of about 12 words. Never a paragraph, never one long sentence.
-    Explain any technical term in the same line, in plain words. At most one metric per pointer.
-
-    Anti-plagiarism coding style:
-    - Avoid canonical editorial structure when a valid alternative exists.
-    - Use natural non-generic variable/helper names and slightly distinct control flow.
-    - Keep algorithmic complexity appropriate; do not regress performance.
-
-    Starter-template rules (CRITICAL):
-    - If visible code scaffold/starter exists (e.g., class Solution and method signature), preserve that exact scaffold.
-    - Do not switch to a different top-level format.
-    - Do not prepend includes/imports/using unless they are already shown in the starter.
-
-    Match the simplicity of the question. Don't over-engineer or add unnecessary code.`;
-
-        console.log(`Sending image to ${model} (streaming)...`);
-        const response = await ai.models.generateContentStream({
-            model: model,
-            contents: contents,
-            config: {
-                systemInstruction: systemInstruction,
-            },
-        });
-
-        // Increment count after successful call
-        incrementLimitCount(model);
-
-        // Stream the response
-        let fullText = '';
-        let isFirst = true;
-        for await (const chunk of response) {
-            const chunkText = chunk.text;
-            if (chunkText) {
-                fullText += chunkText;
-                // Send to renderer - new response for first chunk, update for subsequent
-                sendToRenderer(isFirst ? 'new-response' : 'update-response', fullText);
-                isFirst = false;
-            }
-        }
-
-        const finalResponse = await maybeHumanizeCodeResponse(prompt || '', fullText, 'gemini');
-        if (finalResponse && finalResponse !== fullText) {
-            sendToRenderer(isFirst ? 'new-response' : 'update-response', finalResponse);
-            isFirst = false;
-        }
-
-        console.log(`Image response completed from ${model}`);
-
-        // Save screen analysis to history
-        saveScreenAnalysis(prompt, finalResponse || fullText, model);
-        schedulePostAnswerSelfHeal({
-            transcription: prompt || '',
-            response: finalResponse || fullText,
-            provider: null,
-            persistType: 'screen',
-        });
-
-        return { success: true, text: finalResponse || fullText, model: model };
-    } catch (error) {
-        console.error('Error sending image to Gemini HTTP:', error);
-        return { success: false, error: error.message };
-    }
-}
-
-function setupProviderRuntimeIpcHandlers(providerSessionRef, { assertSessionAllowed = async () => {} } = {}) {
-    // Store the providerSessionRef globally for reconnection access
-    global.providerSessionRef = providerSessionRef;
-
+function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {} } = {}) {
     ipcMain.handle('resolve-provider-secrets', async (event, accessToken, options = {}) => {
         try {
             ensureStringWithinLimit(accessToken, 256, 'Access token');
@@ -2230,59 +1305,7 @@ function setupProviderRuntimeIpcHandlers(providerSessionRef, { assertSessionAllo
         }
     });
 
-    ipcMain.handle('auth:calibration-transcribe', async (event, payload = {}) => {
-        try {
-            const accessToken = String(payload.accessToken || '').trim();
-            const audioBase64 = ensureStringWithinLimit(payload.audioBase64 || '', 12 * 1024 * 1024, 'Calibration audio');
-            const mimeType = String(payload.mimeType || 'audio/webm;codecs=opus');
-            const language = String(payload.language || 'en-US');
-
-            if (!accessToken) {
-                return { success: false, error: 'Access token is required' };
-            }
-            if (!audioBase64) {
-                return { success: false, error: 'Calibration audio is required' };
-            }
-
-            enforceIpcRateLimit(event, 'auth.calibration-transcribe', RATE_LIMIT_POLICIES.calibrationTranscribe);
-            enforceTokenScopedLimit('auth.calibration-transcribe.token', accessToken, RATE_LIMIT_POLICIES.calibrationTranscribe);
-            const text = await transcribeCalibrationAudioSecure(accessToken, audioBase64, mimeType, language);
-            return { success: true, text };
-        } catch (error) {
-            console.error('Calibration transcription failed:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('auth:calibration-analyze', async (event, payload = {}) => {
-        try {
-            const accessToken = String(payload.accessToken || '').trim();
-            const prompt = ensureStringWithinLimit(payload.prompt || '', 12_000, 'Analysis prompt').trim();
-
-            if (!accessToken) {
-                return { success: false, error: 'Access token is required' };
-            }
-            if (!prompt) {
-                return { success: false, error: 'Analysis prompt is required' };
-            }
-
-            enforceIpcRateLimit(event, 'auth.calibration-analyze', RATE_LIMIT_POLICIES.calibrationAnalyze);
-            enforceTokenScopedLimit('auth.calibration-analyze.token', accessToken, RATE_LIMIT_POLICIES.calibrationAnalyze);
-            const profile = await analyzeCalibrationProfileSecure(accessToken, prompt);
-            return { success: true, profile };
-        } catch (error) {
-            console.error('Calibration profile analysis failed:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('initialize-cloud', async () => {
-        sendToRenderer('update-status', 'Access token mode only');
-        return false;
-    });
-
     ipcMain.handle('initialize-gemini', async (event, apiKey, customPrompt, profile = 'interview', language = 'en-US') => {
-        currentProviderMode = 'token';
         clearTrialSessionTimeout();
 
         try {
@@ -2294,7 +1317,7 @@ function setupProviderRuntimeIpcHandlers(providerSessionRef, { assertSessionAllo
             const resolved = await resolveProviderSecrets(apiKey, { consume: true });
             const maxInterviews = Number(resolved?.data?.maxInterviews || 0);
             if (maxInterviews === 3) {
-                startThreeUsageSessionTimeout(providerSessionRef);
+                startThreeUsageSessionTimeout();
             }
         } catch (error) {
             console.error('[Init] Failed to resolve provider secrets:', error.message);
@@ -2320,7 +1343,7 @@ function setupProviderRuntimeIpcHandlers(providerSessionRef, { assertSessionAllo
         const googleSearchEnabled = false;
         currentLanguage = language;
         currentInterviewDomain = getInterviewDomain();
-        currentSystemPrompt = getSystemPrompt(profile, customPrompt, googleSearchEnabled, null, {
+        currentSystemPrompt = getSystemPrompt(profile, customPrompt, googleSearchEnabled, {
             domain: currentInterviewDomain,
             languageCode: currentLanguage,
         });
@@ -2363,16 +1386,9 @@ function setupProviderRuntimeIpcHandlers(providerSessionRef, { assertSessionAllo
             },
             managedSession ? (audio, lang) => gatewayTranscribe(managedSession, audio, 'audio/wav', lang) : null
         );
-        providerSessionRef.stopSTT = () => speechStt.stopSpeechSTT();
-        providerSessionRef.current = null;
         sendToRenderer('update-status', 'Listening...');
         console.log(`[Init] Groq Whisper STT started â€” ${describeLlmConfig()} will handle responses`);
         return { success: true };
-    });
-
-    ipcMain.handle('initialize-local', async () => {
-        sendToRenderer('update-status', 'Access token mode only');
-        return false;
     });
 
     ipcMain.handle('send-audio-content', async (event, { data, mimeType }) => {
@@ -2479,11 +1495,10 @@ function setupProviderRuntimeIpcHandlers(providerSessionRef, { assertSessionAllo
             initializeNewSession(resolvedProfile, currentCustomPrompt);
         }
 
-        // Always keep currentSystemPrompt in sync with the resolved profile
-        // so Groq / Gemini / Gemma use the right instructions.
+        // Always keep currentSystemPrompt in sync with the resolved profile.
         if (!currentSystemPrompt || profileChanged) {
             const googleSearchEnabled = true; // conservative default for text queries
-            let systemPrompt = getSystemPrompt(resolvedProfile, currentCustomPrompt || '', googleSearchEnabled, currentVoiceProfile, {
+            let systemPrompt = getSystemPrompt(resolvedProfile, currentCustomPrompt || '', googleSearchEnabled, {
                 domain: currentInterviewDomain,
                 languageCode: currentLanguage,
             });
@@ -2525,7 +1540,7 @@ function setupProviderRuntimeIpcHandlers(providerSessionRef, { assertSessionAllo
         }
 
         try {
-            const success = await startMacOSAudioCapture(providerSessionRef);
+            const success = await startMacOSAudioCapture();
             return { success };
         } catch (error) {
             console.error('Error starting macOS audio capture:', error);
@@ -2549,85 +1564,20 @@ function setupProviderRuntimeIpcHandlers(providerSessionRef, { assertSessionAllo
             stopMacOSAudioCapture();
             clearRuntimeProviderSecrets();
 
-            if (currentProviderMode === 'cloud') {
-                closeCloud();
-                currentProviderMode = 'token';
-                return { success: true };
-            }
-
-            if (currentProviderMode === 'local') {
-                getLocalAi().closeLocalSession();
-                currentProviderMode = 'token';
-                return { success: true };
-            }
-
-            // Set flag to prevent reconnection attempts
-            isUserClosing = true;
-            sessionParams = null;
-
-            // Stop speech STT if active
             if (speechStt.isSpeechSTTActive()) {
                 speechStt.stopSpeechSTT();
             }
-
-            // Cleanup provider session if present
-            if (providerSessionRef.current) {
-                await providerSessionRef.current.close();
-                providerSessionRef.current = null;
-            }
-
             return { success: true };
         } catch (error) {
             console.error('Error closing session:', error);
             return { success: false, error: error.message };
         }
     });
-
-    // Conversation history IPC handlers
-    ipcMain.handle('get-current-session', async event => {
-        try {
-            return { success: true, data: getCurrentSessionData() };
-        } catch (error) {
-            console.error('Error getting current session:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('start-new-session', async event => {
-        try {
-            initializeNewSession();
-            return { success: true, sessionId: currentSessionId };
-        } catch (error) {
-            console.error('Error starting new session:', error);
-            return { success: false, error: error.message };
-        }
-    });
-
-    ipcMain.handle('update-google-search-setting', async (event, enabled) => {
-        try {
-            console.log('Google Search setting updated to:', enabled);
-            // The setting is already saved in localStorage by the renderer
-            // This is just for logging/confirmation
-            return { success: true };
-        } catch (error) {
-            console.error('Error updating Google Search setting:', error);
-            return { success: false, error: error.message };
-        }
-    });
 }
 
 module.exports = {
-    getEnabledTools,
-    getStoredSetting,
     sendToRenderer,
-    initializeNewSession,
-    saveConversationTurn,
-    getCurrentSessionData,
-    killExistingSystemAudioDump,
-    startMacOSAudioCapture,
-    convertStereoToMono,
     stopMacOSAudioCapture,
     setupProviderRuntimeIpcHandlers,
-    formatSpeakerResults,
     clearRuntimeProviderSecrets,
 };

@@ -71,5 +71,4 @@ function formatSpokenInterviewAnswer(text = '', shape = null) {
 
 module.exports = {
     formatSpokenInterviewAnswer,
-    MAX_SPEAKABLE_WORDS,
 };

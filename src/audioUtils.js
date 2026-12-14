@@ -129,7 +129,5 @@ function saveDebugAudio(buffer, type, timestamp = Date.now()) {
 }
 
 module.exports = {
-    pcmToWav,
-    analyzeAudioBuffer,
     saveDebugAudio,
 };

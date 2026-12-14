@@ -1,4 +1,4 @@
-# Hintio 1.0.6 â€” Store submission checklist
+# Hintio 1.0.17 — Store submission checklist
 
 Prepared on 12 November 2026. This is a submission runbook, not Microsoft certification.
 
@@ -18,7 +18,7 @@ Prepared on 12 November 2026. This is a submission runbook, not Microsoft certif
 
 ## Paid access
 
-Installation is free; service access requires a valid token. Website trial access, when available, includes three sessions of up to 15 minutes each. Monthly: INR 2,049 recurring, up to 120 cycles, cancellation effective at the paid period end. Yearly: INR 14,000 prepaid for 365 days, manual renewal. Uninstall does not cancel a subscription.
+Installation is free; service access requires a valid token. Website trial access, when available, includes three sessions of up to 10 minutes each. Monthly: INR 2,049 recurring, up to 120 cycles, cancellation effective at the paid period end. Yearly: INR 14,000 prepaid for 365 days, manual renewal. Uninstall does not cancel a subscription.
 
 No purchased paid-session quota or fixed active-session duration. Paid authorization has an eight-hour idle timeout and cannot exceed paid expiry. Trial sessions remain limited. Service-protection limits apply: 40 chat/minute, 120 speech/minute, 180 total/minute and 10,000 requests per rolling 24 hours per license. Provider and network availability applies.
 
@@ -33,7 +33,7 @@ Actual Razorpay Test-mode monthly/yearly captures, signed renewal and cancellati
 5. Supply a temporary working reviewer token privately in Partner Center. Keep the backend available and provide sufficient entitlement for review. No credential belongs in source or the public listing.
 6. Run WACK on the identified submission package and preserve its full report.
 7. Obtain and test a Store-delivered package with Windows security settings unchanged.
-8. Publish the actual Store product link after certification and installed checks. The public 1.0.4 EXE cannot use the secure managed protocol; it is not the new release.
+8. Publish the actual Store product link after certification and installed checks. The public EXE releases on GitHub stay available for people outside the Store.
 
 ## Declaration facts to review
 
@@ -59,7 +59,7 @@ For each item record pass/fail, reproduction steps and evidence:
 - Overlay shortcuts, click-through, minimize/quit icons and narrow-window scrolling.
 - History export and confirmed delete/reset; exports' privacy warning.
 - Store updates, relaunch, uninstall/reset and profile isolation from EXE data.
-- WACK results and CodeIntegrity events for native modules/helpers.
+- WACK results and any CodeIntegrity events for the Electron executable and its helpers.
 
 ## Owner-deferred work
 

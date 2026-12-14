@@ -234,75 +234,11 @@ Admit uncertainty rather than guess.`,
     },
 };
 
-function buildVoiceStyleBlock(voiceProfile) {
-    if (!voiceProfile) return '';
-
-    const lines = [];
-    lines.push('\n\n**VOICE STYLE ADAPTATION (from real calibration data):**');
-    lines.push('The user completed a voice calibration session. Below are speech patterns');
-    lines.push('that were actually observed in their speech samples. Follow these rules');
-    lines.push('when generating text they will read aloud:\n');
-    lines.push('Only apply patterns listed here. Do not invent extra filler words or mannerisms.\n');
-
-    if (voiceProfile.formality) {
-        lines.push(`- Overall tone: ${voiceProfile.formality}`);
-    }
-
-    if (voiceProfile.sentenceStyle) {
-        lines.push(`- Sentence style: ${voiceProfile.sentenceStyle}`);
-    }
-
-    if (voiceProfile.contractions !== null && voiceProfile.contractions !== undefined) {
-        const contractionsText = voiceProfile.contractions
-            ? "Yes - use contractions (don't, can't, it's, etc.)"
-            : 'No - use full forms (do not, cannot, it is, etc.)';
-        lines.push(`- Contractions: ${contractionsText}`);
-    }
-
-    if (voiceProfile.sentenceStarters && voiceProfile.sentenceStarters.length > 0) {
-        lines.push(`- Often starts answers with: "${voiceProfile.sentenceStarters.join('", "')}"`);
-    }
-
-    if (voiceProfile.fillerWords && voiceProfile.fillerWords.length > 0) {
-        lines.push(`- Observed filler words: "${voiceProfile.fillerWords.join('", "')}"`);
-    } else if (voiceProfile.fillerWords && voiceProfile.fillerWords.length === 0) {
-        lines.push('- Filler words: none observed');
-    }
-
-    if (voiceProfile.transitionPhrases && voiceProfile.transitionPhrases.length > 0) {
-        lines.push(`- Transition phrases: "${voiceProfile.transitionPhrases.join('", "')}"`);
-    }
-
-    if (voiceProfile.endingPatterns && voiceProfile.endingPatterns.length > 0) {
-        lines.push(`- Tends to end with: "${voiceProfile.endingPatterns.join('", "')}"`);
-    }
-
-    if (voiceProfile.vocabularyPreferences && Object.keys(voiceProfile.vocabularyPreferences).length > 0) {
-        const mappings = Object.entries(voiceProfile.vocabularyPreferences)
-            .map(([formal, casual]) => `${formal} -> ${casual}`)
-            .join(', ');
-        lines.push(`- Word preferences: ${mappings}`);
-    }
-
-    if (voiceProfile.uniqueTraits && voiceProfile.uniqueTraits.length > 0) {
-        lines.push(`- Other observed habits: ${voiceProfile.uniqueTraits.join('; ')}`);
-    }
-
-    lines.push('\nThe goal is for the answer to sound like the user, not an AI.\n');
-
-    return lines.join('\n');
-}
-
-function buildSystemPrompt(promptParts, customPrompt = '', googleSearchEnabled = true, voiceProfile = null) {
+function buildSystemPrompt(promptParts, customPrompt = '', googleSearchEnabled = true) {
     const sections = [promptParts.intro, '\n\n', promptParts.formatRequirements];
 
     if (googleSearchEnabled) {
         sections.push('\n\n', promptParts.searchUsage);
-    }
-
-    const voiceStyleBlock = buildVoiceStyleBlock(voiceProfile);
-    if (voiceStyleBlock) {
-        sections.push('\n\n', voiceStyleBlock);
     }
 
     sections.push('\n\n', promptParts.content, '\n\nUser-provided context\n-----\n', customPrompt, '\n-----\n\n', promptParts.outputInstructions);
@@ -337,10 +273,10 @@ function buildDomainLockBlock(domain = '', languageCode = '') {
     return lines.join('\n');
 }
 
-function getSystemPrompt(profile, customPrompt = '', googleSearchEnabled = true, voiceProfile = null, options = {}) {
+function getSystemPrompt(profile, customPrompt = '', googleSearchEnabled = true, options = {}) {
     const resolvedProfile = normalizeProfile(profile);
     const promptParts = profilePrompts[resolvedProfile] || profilePrompts.interview;
-    let systemPrompt = buildSystemPrompt(promptParts, customPrompt, googleSearchEnabled, voiceProfile);
+    let systemPrompt = buildSystemPrompt(promptParts, customPrompt, googleSearchEnabled);
 
     // Interview profiles need to commit to one field so terminology stops sliding.
     if (isInterviewProfile(resolvedProfile)) {
@@ -351,6 +287,5 @@ function getSystemPrompt(profile, customPrompt = '', googleSearchEnabled = true,
 }
 
 module.exports = {
-    profilePrompts,
     getSystemPrompt,
 };

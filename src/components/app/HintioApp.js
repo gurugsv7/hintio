@@ -514,7 +514,6 @@ export class HintioApp extends LitElement {
         _updateAvailable: { state: true },
         _captureVisible: { state: true },
         _updateState: { state: true },
-        _whisperDownloading: { state: true },
         _awaitingScreenAnalysis: { state: true },
         _screenAnalysisMode: { state: true },
         _errorContent: { state: true },
@@ -544,7 +543,6 @@ export class HintioApp extends LitElement {
         this._timerInterval = null;
         this._updateAvailable = false;
         this._updateState = { phase: 'idle', required: false };
-        this._whisperDownloading = false;
         this._localVersion = '';
         this._awaitingScreenAnalysis = false;
         this._screenAnalysisMode = '';
@@ -625,15 +623,6 @@ export class HintioApp extends LitElement {
             ipcRenderer.on('developer:capture-visible', (_, visible) => {
                 this._captureVisible = visible === true;
             });
-            ipcRenderer.on('reconnect-failed', (_, data) => this.addNewResponse(data.message));
-            ipcRenderer.on('whisper-downloading', (_, downloading) => {
-                this._whisperDownloading = downloading;
-            });
-            ipcRenderer.on('screen-analysis-triggered', () => {
-                this._awaitingScreenAnalysis = true;
-                this._screenAnalysisMode = 'manual';
-                this._errorContent = '';
-            });
         }
     }
 
@@ -647,8 +636,6 @@ export class HintioApp extends LitElement {
             ipcRenderer.removeAllListeners('update-response');
             ipcRenderer.removeAllListeners('update-status');
             ipcRenderer.removeAllListeners('click-through-toggled');
-            ipcRenderer.removeAllListeners('reconnect-failed');
-            ipcRenderer.removeAllListeners('whisper-downloading');
         }
     }
 
@@ -1095,7 +1082,6 @@ export class HintioApp extends LitElement {
                         .onProfileChange=${p => this.handleProfileChange(p)}
                         .onStart=${token => this.handleStart(token)}
                         .onExternalLink=${url => this.handleExternalLinkClick(url)}
-                        .whisperDownloading=${this._whisperDownloading}
                     ></main-view>
                 `;
 
@@ -1228,15 +1214,17 @@ export class HintioApp extends LitElement {
 
                 <!-- End: version tag + wc buttons -->
                 <div class="nav-end">
-                    ${this._captureVisible
-                        ? html`<button
-                              class="capture-visible-pill"
-                              title="Hintio shows in screen shares, recordings and screenshots. Turn it off in Settings, Developer."
-                              @click=${() => this.navigate('customize')}
-                          >
-                              Visible on screen share
-                          </button>`
-                        : ''}
+                    ${
+                        this._captureVisible
+                            ? html`<button
+                                  class="capture-visible-pill"
+                                  title="Hintio shows in screen shares, recordings and screenshots. Turn it off in Settings, Developer."
+                                  @click=${() => this.navigate('customize')}
+                              >
+                                  Visible on screen share
+                              </button>`
+                            : ''
+                    }
                     <button
                         class="version-tag"
                         style="cursor:pointer;background:transparent;border:1px solid var(--border);padding:5px 8px;max-width:150px;white-space:nowrap;font-size:11px;color:var(--text-primary)"

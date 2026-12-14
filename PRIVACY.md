@@ -6,7 +6,7 @@ This is a technical description of the implemented data flow, not a promise abou
 
 Depending on your settings, Hintio can capture speaker output, microphone audio, screen images, resume text, and custom instructions. Only capture material you have permission to use. Choose No Audio for screenshot-only sessions.
 
-Cloud providers can receive audio or transcripts, screenshots, resume text, and custom instructions included in requests. BYOK uses your selected provider and key; it does not keep remote processing on your computer. Local mode components use Ollama and on-device transcription after setup. Access validation, model downloads, and other connected services may still require internet access. Availability depends on your build and configuration.
+Cloud providers can receive audio or transcripts, screenshots, resume text, and custom instructions included in requests. Answers come from OpenAI and transcription from Groq, both reached through the Hintio gateway; there is no local or bring-your-own-key mode. Speech from everyone on the call can be transcribed, so tell the other people on the call and get their consent where the law requires it. Access validation and other connected services require internet access. Availability depends on your build and configuration.
 
 ## Optional usage analytics
 

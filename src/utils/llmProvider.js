@@ -78,8 +78,6 @@ const PROVIDERS = {
 };
 
 const DEFAULT_PROVIDER_ID = 'openai';
-// Cross-provider fallback is disabled by default.
-const PROVIDER_FALLBACK_ORDER = ['openai'];
 
 function getProvider(id) {
     return PROVIDERS[String(id || '').toLowerCase()] || PROVIDERS[DEFAULT_PROVIDER_ID];
@@ -437,17 +435,14 @@ async function fetchChatCompletionText(options) {
 module.exports = {
     PROVIDERS,
     DEFAULT_PROVIDER_ID,
-    PROVIDER_FALLBACK_ORDER,
+
     OUTPUT_BUDGET,
-    HEDGE_DELAY_MS,
+
     getProvider,
-    chatCompletionsUrl,
-    buildHeaders,
+
     buildChatBody,
     describeError,
-    isUnsupportedParamError,
-    isModelOverloadedError,
-    fetchWithHeaderTimeout,
+
     requestChatCompletion,
     CONTENT_SAFETY_POLICY,
     fetchChatCompletionText,

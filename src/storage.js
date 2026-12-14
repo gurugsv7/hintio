@@ -124,10 +124,6 @@ function getHistoryDir() {
     return path.join(getConfigDir(), 'history');
 }
 
-function getVoiceProfilePath() {
-    return path.join(getConfigDir(), 'voice-profile.json');
-}
-
 // Protected records fail closed: never replace unreadable data with defaults.
 function readJsonFile(filePath, defaultValue) {
     if (!fs.existsSync(filePath)) return defaultValue;
@@ -401,52 +397,12 @@ function setCredentials(credentials) {
     return writeJsonFile(getCredentialsPath(), updated);
 }
 
-function getApiKey() {
-    return getCredentials().apiKey || '';
-}
-
-function setApiKey(apiKey) {
-    return setCredentials({ apiKey });
-}
-
 function getGroqApiKey() {
     return getCredentials().groqApiKey || '';
 }
 
-function setGroqApiKey(groqApiKey) {
-    return setCredentials({ groqApiKey });
-}
-
-function getAzureApiKey() {
-    return getCredentials().azureApiKey || '';
-}
-
-function setAzureApiKey(azureApiKey) {
-    return setCredentials({ azureApiKey });
-}
-
-function getAzureEndpoint() {
-    return getCredentials().azureEndpoint || '';
-}
-
-function setAzureEndpoint(azureEndpoint) {
-    return setCredentials({ azureEndpoint });
-}
-
 function getInterviewDomain() {
     return getPreferences().interviewDomain || '';
-}
-
-function setInterviewDomain(interviewDomain) {
-    return setPreferences({ interviewDomain });
-}
-
-function getGeminiModel() {
-    return getPreferences().geminiModel || DEFAULT_GEMINI_MODEL;
-}
-
-function setGeminiModel(geminiModel) {
-    return setPreferences({ geminiModel });
 }
 
 function clearProviderSecrets() {
@@ -556,38 +512,6 @@ function getTodayLimits() {
     return newEntry;
 }
 
-function incrementLimitCount(model) {
-    const limits = getLimits();
-    const today = getTodayDateString();
-
-    // Find or create today's entry
-    let todayEntry = limits.data.find(entry => entry.date === today);
-
-    if (!todayEntry) {
-        // Clean old entries and create new one
-        limits.data = [];
-        todayEntry = {
-            date: today,
-            flash: { count: 0 },
-            flashLite: { count: 0 },
-        };
-        limits.data.push(todayEntry);
-    } else {
-        // Clean old entries, keep only today
-        limits.data = limits.data.filter(entry => entry.date === today);
-    }
-
-    // Increment the appropriate model count
-    if (model === 'gemini-2.5-flash') {
-        todayEntry.flash.count++;
-    } else if (model === 'gemini-2.5-flash-lite') {
-        todayEntry.flashLite.count++;
-    }
-
-    setLimits(limits);
-    return todayEntry;
-}
-
 function incrementCharUsage(provider, model, charCount) {
     getTodayLimits();
 
@@ -605,41 +529,6 @@ function incrementCharUsage(provider, model, charCount) {
     setLimits(limits);
 
     return todayEntry;
-}
-
-function getAvailableModel() {
-    const todayLimits = getTodayLimits();
-
-    // RPD limits: flash = 20, flash-lite = 20
-    // After both exhausted, fall back to flash (for paid API users)
-    if (todayLimits.flash.count < 20) {
-        return 'gemini-2.5-flash';
-    } else if (todayLimits.flashLite.count < 20) {
-        return 'gemini-2.5-flash-lite';
-    }
-
-    return 'gemini-2.5-flash'; // Default to flash for paid API users
-}
-
-function getModelForToday() {
-    const todayEntry = getTodayLimits();
-    const groq = todayEntry.groq;
-
-    if (groq['qwen3-32b'].chars < groq['qwen3-32b'].limit) {
-        return 'qwen/qwen3-32b';
-    }
-    if (groq['gpt-oss-120b'].chars < groq['gpt-oss-120b'].limit) {
-        return 'openai/gpt-oss-120b';
-    }
-    if (groq['gpt-oss-20b'].chars < groq['gpt-oss-20b'].limit) {
-        return 'openai/gpt-oss-20b';
-    }
-    if (groq['kimi-k2-instruct'].chars < groq['kimi-k2-instruct'].limit) {
-        return 'moonshotai/kimi-k2-instruct';
-    }
-
-    // All limits exhausted
-    return null;
 }
 
 // ============ HISTORY ============
@@ -717,58 +606,6 @@ function getAllSessions() {
     }
 }
 
-function deleteSession(sessionId) {
-    const sessionPath = getSessionPath(sessionId);
-    try {
-        if (fs.existsSync(sessionPath)) {
-            fs.unlinkSync(sessionPath);
-            return true;
-        }
-    } catch (error) {
-        console.error('Error deleting session:', error.message);
-    }
-    return false;
-}
-
-function deleteAllSessions() {
-    const historyDir = getHistoryDir();
-    try {
-        if (fs.existsSync(historyDir)) {
-            const files = fs.readdirSync(historyDir).filter(f => f.endsWith('.json'));
-            files.forEach(file => {
-                fs.unlinkSync(path.join(historyDir, file));
-            });
-        }
-        return true;
-    } catch (error) {
-        console.error('Error deleting all sessions:', error.message);
-        return false;
-    }
-}
-
-// ============ VOICE PROFILE ============
-
-function getVoiceProfile() {
-    return readJsonFile(getVoiceProfilePath(), null);
-}
-
-function saveVoiceProfile(profile) {
-    return writeJsonFile(getVoiceProfilePath(), profile);
-}
-
-function deleteVoiceProfile() {
-    try {
-        const profilePath = getVoiceProfilePath();
-        if (fs.existsSync(profilePath)) {
-            fs.unlinkSync(profilePath);
-        }
-        return true;
-    } catch (error) {
-        console.error('Error deleting voice profile:', error.message);
-        return false;
-    }
-}
-
 // ============ CLEAR ALL DATA ============
 
 function clearAllData() {
@@ -791,14 +628,7 @@ module.exports = {
     // Credentials
     getCredentials,
     setCredentials,
-    getApiKey,
-    setApiKey,
     getGroqApiKey,
-    setGroqApiKey,
-    getAzureApiKey,
-    setAzureApiKey,
-    getAzureEndpoint,
-    setAzureEndpoint,
     clearProviderSecrets,
 
     // Preferences
@@ -811,29 +641,15 @@ module.exports = {
     setKeybinds,
 
     // Limits (Rate Limiting)
-    getLimits,
-    setLimits,
-    getTodayLimits,
-    incrementLimitCount,
-    getAvailableModel,
-    getGeminiModel,
-    setGeminiModel,
     getInterviewDomain,
-    setInterviewDomain,
+
     incrementCharUsage,
-    getModelForToday,
 
     // History
     saveSession,
     getSession,
     getAllSessions,
-    deleteSession,
-    deleteAllSessions,
-
     // Voice profile
-    getVoiceProfile,
-    saveVoiceProfile,
-    deleteVoiceProfile,
 
     // Clear all
     clearAllData,

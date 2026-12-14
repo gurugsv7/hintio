@@ -20,7 +20,7 @@
 
 Evidence is retained under `out/security-review-2026-11-12/`. Three temporary QA session credits were used: the first exposed a limiter configuration mismatch; subsequent live requests passed. The QA token is blocked and expired; no customer credit or real-money payment was used.
 
-Version 1.0.6 validation MSIX passes package/source checks. It is unsigned with a validation identity; it is not a trusted or published installer. Previous installers and reports remain preserved.
+The 1.0.17 validation MSIX is checked by `npm run verify:store`. It is unsigned with a validation identity; it is not a trusted or published installer. Previous installers and reports remain preserved.
 
 ## Owner actions and release gates
 

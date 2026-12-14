@@ -10,63 +10,17 @@ const store = storeBuild ? require('./scripts/store-manifest').prepareStore() : 
 const remoteReleases = process.env.SQUIRREL_REMOTE_RELEASES;
 
 const baseDir = __dirname;
-const extraResource = storeBuild ? [] : [path.join(baseDir, 'src/assets/SystemAudioDump')];
+// SystemAudioDump is the macOS system-audio helper; Windows builds never use it.
+const extraResource = process.platform === 'darwin' ? [path.join(baseDir, 'src/assets/SystemAudioDump')] : [];
 const optionalWindowsBundle = path.join(baseDir, 'build/windows');
 if (fs.existsSync(optionalWindowsBundle)) {
     extraResource.push(optionalWindowsBundle);
-}
-
-const requiredVcRuntimeDlls = ['vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll'];
-
-function resolveSystemDllPath(fileName) {
-    const systemRoot = process.env.SystemRoot || 'C:\\Windows';
-    const searchDirs = [path.join(systemRoot, 'System32'), path.join(systemRoot, 'SysWOW64')];
-
-    for (const dir of searchDirs) {
-        const candidate = path.join(dir, fileName);
-        if (fs.existsSync(candidate)) {
-            return candidate;
-        }
-    }
-
-    return null;
-}
-
-function copyVcRuntimeDllsToApp(appPath) {
-    const missingSources = [];
-
-    for (const dllName of requiredVcRuntimeDlls) {
-        const sourcePath = resolveSystemDllPath(dllName);
-        if (!sourcePath) {
-            missingSources.push(dllName);
-            continue;
-        }
-
-        const targetPath = path.join(appPath, dllName);
-        fs.copyFileSync(sourcePath, targetPath);
-    }
-
-    if (missingSources.length > 0) {
-        throw new Error(`Missing VC++ runtime DLLs on build machine: ${missingSources.join(', ')}`);
-    }
-}
-
-function resolvePackagedOutputPaths(options = {}) {
-    if (Array.isArray(options.outputPaths)) return options.outputPaths;
-    if (typeof options.outputPath === 'string' && options.outputPath) return [options.outputPath];
-    return [];
 }
 
 module.exports = {
     packagerConfig: {
         electronZipDir: process.env.HINTIO_ELECTRON_ZIP_DIR,
         ignore: [
-            ...(storeBuild
-                ? [
-                      /^\/node_modules\/onnxruntime-node\/bin\/napi-v3\/(?:darwin|linux)(?:\/|$)/,
-                      /^\/node_modules\/onnxruntime-node\/bin\/napi-v3\/win32\/(?:arm64|x86)(?:\/|$)/,
-                  ]
-                : []),
             /^\/forge\.config\.js$/,
             /^\/(?:packaging|hintio-website|design|supabase|test|scripts|out|logs|prep|\.git|\.codex|\.agents|\.cache|\.npm|\.specstory)(?:\/|$)/,
             /^\/src\/(?:data|profiles\/[^/]+\.local\.js)(?:\/|$)/,
@@ -82,9 +36,7 @@ module.exports = {
                   ],
               }
             : {}),
-        asar: {
-            unpack: '**/{onnxruntime-node,onnxruntime-common,@huggingface/transformers,sharp,@img}/**',
-        },
+        asar: true,
         extraResource,
         name: 'Hintio',
         win32metadata: {
@@ -96,39 +48,8 @@ module.exports = {
         },
         icon: 'src/assets/logo',
         ...(!storeBuild && windowsSign ? { windowsSign } : {}),
-        // use `security find-identity -v -p codesigning` to find your identity
-        // for macos signing
-        // also fuck apple
-        // osxSign: {
-        //    identity: '<paste your identity here>',
-        //   optionsForFile: (filePath) => {
-        //       return {
-        //           entitlements: 'entitlements.plist',
-        //       };
-        //   },
-        // },
-        // notarize if off cuz i ran this for 6 hours and it still didnt finish
-        // osxNotarize: {
-        //    appleId: 'your apple id',
-        //    appleIdPassword: 'app specific password',
-        //    teamId: 'your team id',
-        // },
     },
     rebuildConfig: {},
-    hooks: {
-        postPackage: async (forgeConfig, options) => {
-            const outputPaths = resolvePackagedOutputPaths(options);
-            if (outputPaths.length === 0) {
-                throw new Error('No packaged output paths found in postPackage hook');
-            }
-
-            for (const appPath of outputPaths) {
-                if (process.platform === 'win32') {
-                    copyVcRuntimeDllsToApp(appPath);
-                }
-            }
-        },
-    },
     makers: storeBuild
         ? [
               {

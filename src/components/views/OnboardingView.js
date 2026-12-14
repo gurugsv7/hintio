@@ -281,6 +281,13 @@ export class OnboardingView extends LitElement {
             cursor: default;
         }
 
+        .consent-note {
+            margin: 0 0 16px;
+            color: #a1a1aa;
+            font-size: 13px;
+            line-height: 1.6;
+        }
+
         .skip-hint {
             font-size: 12px;
             color: #52525b;
@@ -459,6 +466,11 @@ export class OnboardingView extends LitElement {
                     <div class="title">Terms and privacy</div>
                 </div>
 
+                <p class="consent-note">
+                    Hintio transcribes everyone on the call, not just you. Tell the other people on the call and get their consent where the law
+                    requires it.
+                </p>
+
                 <label class="policy-agreement">
                     <input
                         type="checkbox"
@@ -469,8 +481,8 @@ export class OnboardingView extends LitElement {
                     />
                     <span>
                         I agree to the <a href="https://www.hintio.tech/terms" @click=${this._openPolicy}>Terms &amp; Conditions</a> and
-                        <a href="https://www.hintio.tech/privacy" @click=${this._openPolicy}>Privacy Policy</a>,
-                        and to cloud processing of my selected session content.
+                        <a href="https://www.hintio.tech/privacy" @click=${this._openPolicy}>Privacy Policy</a>, and to cloud processing of my
+                        selected session content.
                     </span>
                 </label>
                 <div class="actions">

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.17 — 2026-12-14
+
+- Fixed Ctrl+Shift+Space (focus the text box) and Ctrl+Alt+Enter (send), which did nothing during a session.
+- Onboarding and the Start screen remind you to tell the other people on the call and get their consent where the law requires it.
+- Removed code the managed service no longer uses: the Gemini, Azure, cloud-websocket and local (Ollama/Whisper) paths, the Telegram debug bot, voice calibration and the old bring-your-own-key settings. About 4,000 lines and 100 npm packages are gone, installed builds no longer read a `.env` file, and startup no longer runs about 20 `reg.exe` checks for old GSV/Cheating Daddy uninstall entries.
+- The Windows package no longer bundles the ONNX runtime or copies Visual C++ DLLs, so it is much smaller.
+
 ## 1.0.16 — 2026-12-14
 
 - Developer mode: tap "Toggle Visibility" in either Keyboard Shortcuts list seven times. It adds a Developer section at the bottom of Settings with a switch that shows Hintio in screen shares, recordings and screenshots (off again at every restart, with a "Visible on screen share" badge while on), app and system details, and a button to open the data folder.

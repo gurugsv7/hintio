@@ -11,7 +11,7 @@ Status: local preparation only. The validation MSIX is unsigned, uses a validati
 
 ## Build
 
-`npm run make:store:validation` builds an unsigned validation-only MSIX, checks its archive, and writes `out/store-validation-1.0.6/` with SHA-256 checksums and a report. Microsoft MakeAppx performs semantic manifest validation; no /nv switch is used.
+`npm run make:store:validation` builds an unsigned validation-only MSIX, checks its archive, and writes `out/store-validation-<version>/` with SHA-256 checksums and a report. Microsoft MakeAppx performs semantic manifest validation; no /nv switch is used.
 
 For the final unsigned Store submission set the following environment variables to the actual Partner Center values, then run `npm run make:store`:
 
@@ -22,13 +22,13 @@ $env:HINTIO_STORE_PUBLISHER_DISPLAY_NAME = '<PublisherDisplayName>'
 npm run make:store
 ```
 
-Output: `out/store-submission-1.0.6/`. Identity values are public metadata; do not put passwords, government ID documents, signing keys, provider keys or access tokens in the source or submission metadata. The fourth version component is reserved as zero for Store submission; increment the app version for subsequent releases.
+Output: `out/store-submission-<version>/`. Identity values are public metadata; do not put passwords, government ID documents, signing keys, provider keys or access tokens in the source or submission metadata. The fourth version component is reserved as zero for Store submission; increment the app version for subsequent releases.
 
 The Store build is full-trust x64 desktop software with internetClient, microphone, and runFullTrust declarations. runFullTrust is required for Electron desktop window, shortcut, and capture APIs; it does not request administrator elevation. Explain this capability during submission. The build adds no startup task, service or driver. Screen/audio capture is user-initiated. Store builds skip Squirrel startup registration cleanup and open the Store Downloads page for updates; they do not fetch the GitHub EXE version policy.
 
 ## Data compatibility
 
-MSIX installation files are immutable. Configuration/history use package-specific Electron userData; local models also use userData. Legacy EXE data is left alone and is not silently imported. Test exports before uninstall/reset. Clear Local Data resets the configured profile only. Store records use AES-256-GCM and an asynchronously Windows-protected key. Errors fail closed without erasing records. Legacy EXE JSON is left untouched. Exports may be unencrypted. Verify actual DPAPI persistence after Store-delivered installation.
+MSIX installation files are immutable. Configuration/history use package-specific Electron userData. Legacy EXE data is left alone and is not silently imported. Test exports before uninstall/reset. Clear Local Data resets the configured profile only. Store records use AES-256-GCM and an asynchronously Windows-protected key. Errors fail closed without erasing records. Legacy EXE JSON is left untouched. Exports may be unencrypted. Verify actual DPAPI persistence after Store-delivered installation.
 
 ## Submission material
 
@@ -45,8 +45,8 @@ Before release:
 - Replace the validation identity with the real reservation and rebuild. Upload the resulting unsigned MSIX to the MSIX submission path in Partner Center (not the EXE/MSI URL path).
 - Complete Microsoft certification, including full-trust capability review and a working reviewer account/token.
 - Test the Store-delivered package on a clean Windows account with Smart App Control enabled: install, first launch, consent, access-token validation, GPT response, speaker/microphone/combined/no-audio modes, screen selection/analysis, overlay shortcuts and click-through, document import, history export/delete, settings reset, Store updates/relaunch, and uninstall.
-- Run Windows App Certification Kit on the actual identified package and preserve the report. This machine currently has no WACK installation, and no WACK pass is claimed.
-- Inspect CodeIntegrity events for blocked helpers/native libraries; do not assume package creation or Store signing alone proves every feature works.
+- Run Windows App Certification Kit on the actual identified package and preserve the report. The validation MSIX can be checked locally with WACK first; the identified package still needs its own run.
+- Inspect CodeIntegrity events for blocked helpers; do not assume package creation or Store signing alone proves every feature works.
 - Verify profile isolation and exports across EXE and Store installations. Publish corresponding source for the released GPL build.
 - Only after these checks replace website download links with the real Store product link. Do not publish a fictitious Store ID or the unsigned validation file.
 
@@ -71,4 +71,4 @@ See packaging/store/BILLING-AUDIT.md and website docs/WEBSITE_OPERATIONS.md. Cap
 
 ## Current submission bundle
 
-Versioned listing materials and the step-by-step submission/Store-signed test record are generated under out/store-listing-1.0.6/. See packaging/store/STORE-SUBMISSION-CHECKLIST.md. Microsoft business verification was rechecked on 12 November: email and employment Verified, business Pending, Finish disabled. Final identity and Store submission remain gated by that review. Provider-key replacements and sandbox signing-secret separation are explicitly owner-deferred; they are not completed security checks.
+Versioned listing materials and the step-by-step submission/Store-signed test record are generated under out/store-listing-<version>/. See packaging/store/STORE-SUBMISSION-CHECKLIST.md. Microsoft business verification was rechecked on 12 November: email and employment Verified, business Pending, Finish disabled. Final identity and Store submission remain gated by that review. Provider-key replacements and sandbox signing-secret separation are explicitly owner-deferred; they are not completed security checks.

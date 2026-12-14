@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(require.resolve('../src/utils/renderer.js'), 'utf8');
-const helpers = source.slice(source.indexOf('function clearImageAnalysisStatus('), source.indexOf('// ============ TELEGRAM MULTI-IMAGE HANDLING'));
+const helpers = source.slice(source.indexOf('function clearImageAnalysisStatus('), source.indexOf('async function captureFrameToBase64('));
 
 function createRenderer(invoke, { sessionActive = true } = {}) {
     const app = { statusText: 'Live', sessionActive, responses: [] };

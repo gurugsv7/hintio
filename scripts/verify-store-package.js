@@ -46,20 +46,11 @@ async function main() {
     const inspected = await inspectZip(input, hash(archive));
     assert.equal(inspected.manifest.replace(/\r/g, '').trim(), makeManifest(identity, version).trim(), 'Manifest must match the validated identity');
     assert.equal(inspected.asarMatches, true);
-    for (const needed of [
-        'app/Hintio.exe',
-        'AppxBlockMap.xml',
-        'assets/StoreLogo.png',
-        'assets/Square44x44Logo.png',
-        'assets/Square150x150Logo.png',
-        'app/vcruntime140.dll',
-        'app/vcruntime140_1.dll',
-        'app/msvcp140.dll',
-    ])
+    for (const needed of ['app/Hintio.exe', 'AppxBlockMap.xml', 'assets/StoreLogo.png', 'assets/Square44x44Logo.png', 'assets/Square150x150Logo.png'])
         assert.ok(inspected.entries.includes(needed), needed + ' missing');
     assert.ok(
-        !inspected.entries.some(name => /onnxruntime-node\/bin\/napi-v3\/(?:darwin|linux|win32\/(?:arm64|x86))\//.test(name)),
-        'Foreign native binaries must not ship in x64 Store package'
+        !inspected.entries.some(name => /(?:^|\/)(?:app\.asar\.unpacked|onnxruntime[^/]*)\//.test(name)),
+        'Native or unused AI-runtime files must not ship in the Store package'
     );
     assert.ok(!inspected.entries.includes('AppxSignature.p7x'), 'Store upload must not use a development certificate');
     assert.ok(
