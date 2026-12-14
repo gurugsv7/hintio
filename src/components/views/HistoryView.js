@@ -1,6 +1,7 @@
 import '../icons/HintioIcon.js';
 import { html, css, LitElement } from '../../assets/lit-core-2.7.4.min.js';
 import { unifiedPageStyles } from './sharedPageStyles.js';
+import { cleanSavedAnswer } from '../../utils/answerMarkers.js';
 
 export class HistoryView extends LitElement {
     static styles = [
@@ -392,7 +393,7 @@ export class HistoryView extends LitElement {
             meeting: 'Business Meeting',
             presentation: 'Presentation',
             negotiation: 'Negotiation',
-            exam: 'Exam Assistant',
+            exam: 'Exam Prep',
         };
     }
 
@@ -430,7 +431,7 @@ export class HistoryView extends LitElement {
         const history = session.conversationHistory || [];
         history.forEach(turn => {
             if (turn.transcription) messages.push({ type: 'user', content: turn.transcription, timestamp: turn.timestamp });
-            if (turn.ai_response) messages.push({ type: 'ai', content: turn.ai_response, timestamp: turn.timestamp });
+            if (turn.ai_response) messages.push({ type: 'ai', content: cleanSavedAnswer(turn.ai_response), timestamp: turn.timestamp });
         });
         return messages;
     }
@@ -484,7 +485,7 @@ export class HistoryView extends LitElement {
             } else {
                 screen.forEach(entry => {
                     lines.push(`[${this.formatTime(entry.timestamp)}]`);
-                    lines.push(entry.response || '');
+                    lines.push(cleanSavedAnswer(entry.response));
                     lines.push('');
                 });
             }
@@ -587,7 +588,7 @@ export class HistoryView extends LitElement {
                 entry => html`
                     <div class="message-row screen">
                         <div class="message">
-                            <div class="message-body">${entry.response || ''}</div>
+                            <div class="message-body">${cleanSavedAnswer(entry.response)}</div>
                             <div class="message-meta">${this.formatTime(entry.timestamp)}</div>
                         </div>
                     </div>

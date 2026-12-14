@@ -199,7 +199,7 @@ export class AICustomizeView extends LitElement {
             { value: 'meeting', label: 'Business Meeting' },
             { value: 'presentation', label: 'Presentation' },
             { value: 'negotiation', label: 'Negotiation' },
-            { value: 'exam', label: 'Exam Assistant' },
+            { value: 'exam', label: 'Exam Prep' },
         ];
         const activeProfile = this.selectedProfile === 'frontend-interview' ? 'technical-interview' : this.selectedProfile;
         if (!profiles.some(profile => profile.value === activeProfile)) {

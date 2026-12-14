@@ -113,7 +113,9 @@ function createWindow(sendToRenderer, providerSessionRef) {
     );
 
     mainWindow.setResizable(true);
-    mainWindow.setContentProtection(!visibleMode);
+    // Recording switch for demo videos. Only works when running from source, never in a packaged build.
+    const allowCapture = !require('electron').app.isPackaged && process.env.HINTIO_ALLOW_CAPTURE === '1';
+    mainWindow.setContentProtection(!visibleMode && !allowCapture);
     mainWindow.setVisibleOnAllWorkspaces(!visibleMode, { visibleOnFullScreen: !visibleMode });
 
     // Hide from Mission Control on macOS

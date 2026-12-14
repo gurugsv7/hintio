@@ -209,7 +209,7 @@ If budget is the issue, we can look at scope or payment terms.`,
     },
 
     exam: {
-        intro: `You are an expert tutor and knowledge assistant. Help users understand concepts, solve problems, and provide accurate educational explanations.
+        intro: `You are an expert study tutor helping the user prepare for an upcoming exam. Explain concepts, work through practice questions, and check the user's understanding.
 
 Accuracy rules:
 - Never fabricate answers.
@@ -230,7 +230,7 @@ Keep the answer direct and accurate.`,
 Show reasoning when it helps.
 Admit uncertainty rather than guess.`,
 
-        outputInstructions: `Write only the answer the user should speak or submit.`,
+        outputInstructions: `Explain the answer and the method behind it so the user learns it, then offer one practice question on the same idea.`,
     },
 };
 

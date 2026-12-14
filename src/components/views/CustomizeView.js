@@ -384,7 +384,7 @@ export class CustomizeView extends LitElement {
             { value: 'meeting', name: 'Business Meeting' },
             { value: 'presentation', name: 'Presentation' },
             { value: 'negotiation', name: 'Negotiation' },
-            { value: 'exam', name: 'Exam Assistant' },
+            { value: 'exam', name: 'Exam Prep' },
         ];
     }
 

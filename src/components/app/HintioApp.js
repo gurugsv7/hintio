@@ -10,6 +10,7 @@ import { OnboardingView } from '../views/OnboardingView.js';
 import { AICustomizeView } from '../views/AICustomizeView.js';
 import { FeedbackView } from '../views/FeedbackView.js';
 import { UpdatesView } from '../views/UpdatesView.js';
+import { cleanAnswer } from '../../utils/answerMarkers.js';
 
 export class HintioApp extends LitElement {
     static DEFAULT_SESSION_LIMIT_MS = 15 * 60 * 1000;
@@ -735,28 +736,17 @@ export class HintioApp extends LitElement {
     }
 
     _extractScreenAnalysisMarkers(text) {
-        // Older responses may still include layout hints. They are display metadata only.
-        let cleaned = text.replace(/\n?===LAYOUT:[a-z-]+===\n?/gi, '\n');
-
-        // For debug screenshot mode, keep code-issue details inline so no popup click is required.
-        // For all other modes, strip marker blocks from visible text.
-        const issueRegex = /\n?===CODE_ISSUE_START===\n?([\s\S]*?)\n?===CODE_ISSUE_END===\n?/gi;
-        const issueMatch = cleaned.match(/===CODE_ISSUE_START===\n?([\s\S]*?)\n?===CODE_ISSUE_END===/i);
-        const isDebugAnalysis = this._screenAnalysisMode === 'debug';
-        if (issueMatch && isDebugAnalysis) {
-            const issueText = issueMatch[1].trim();
-            this._errorContent = issueText;
-            cleaned = cleaned.replace(issueRegex, `\n\nDebug Fix Details:\n${issueText}\n\n`);
-        } else {
-            cleaned = cleaned.replace(issueRegex, '');
-        }
+        // Debug screenshots keep the diagnosis inline so no popup click is required; other modes drop it.
+        const keepDiagnosis = this._screenAnalysisMode === 'debug';
+        const { text: cleaned, diagnosis } = cleanAnswer(text, { keepDiagnosis });
+        if (keepDiagnosis && diagnosis) this._errorContent = diagnosis;
 
         // Once status goes to Listening/Ready, analysis is done
         if (this._awaitingScreenAnalysis && (this.statusText?.includes('Listening') || this.statusText?.includes('Ready'))) {
             this._awaitingScreenAnalysis = false;
         }
 
-        return cleaned.trim();
+        return cleaned;
     }
 
     // ── Navigation ──
@@ -1254,7 +1244,7 @@ export class HintioApp extends LitElement {
             meeting: 'Meeting',
             presentation: 'Presentation',
             negotiation: 'Negotiation',
-            exam: 'Exam',
+            exam: 'Exam Prep',
         };
 
         return html`
