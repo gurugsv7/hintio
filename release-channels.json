@@ -1,6 +1,6 @@
 {
-    "productionVersion": "1.0.15",
-    "productionWindowsInstaller": "https://github.com/gurugsv7/hintio/releases/download/v1.0.15/Hintio-1.0.15.Setup.exe",
+    "productionVersion": "1.0.16",
+    "productionWindowsInstaller": "https://github.com/gurugsv7/hintio/releases/download/v1.0.16/Hintio-1.0.16.Setup.exe",
     "storeCandidateVersion": "1.0.6",
     "storeCandidatePublished": false,
     "freeTrialsEnabled": true,

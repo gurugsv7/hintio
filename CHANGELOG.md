@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.16 — 2026-12-14
+
+- Developer mode: tap "Toggle Visibility" in either Keyboard Shortcuts list seven times. It adds a Developer section at the bottom of Settings with a switch that shows Hintio in screen shares, recordings and screenshots (off again at every restart, with a "Visible on screen share" badge while on), app and system details, and a button to open the data folder.
+- The installer no longer shows Squirrel's pale green loading animation, and the Setup.exe file carries the Hintio icon.
+
 ## 1.0.15 — 2026-12-14
 
 - Answers no longer show internal `===CODE_ISSUE===` markers while loading or in History.
