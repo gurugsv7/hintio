@@ -23,7 +23,7 @@ function actualFunction(name: string, context: Record<string, unknown>) {
     }).outputText;
     return vm.runInNewContext(compiled, { trackWebEvent: () => {}, productionRelease: trialsOn, ...context });
 }
-test('stable installer download opens 1.0.16 and the SmartScreen install guide', () => {
+test('stable installer download opens 1.0.17 and the SmartScreen install guide', () => {
     const opened: unknown[][] = [];
     const guides: unknown[] = [];
     const download = actualFunction('triggerDownload', {
@@ -36,9 +36,9 @@ test('stable installer download opens 1.0.16 and the SmartScreen install guide',
     });
     download();
     assert.equal(opened.length, 1);
-    assert.match(String(opened[0][0]), /\/download\/v1\.0\.16\/Hintio-1\.0\.16\.Setup\.exe$/);
+    assert.match(String(opened[0][0]), /\/download\/v1\.0\.17\/Hintio-1\.0\.17\.Setup\.exe$/);
     assert.deepEqual(JSON.parse(JSON.stringify(guides)), [
-        { version: '1.0.16', windowsDownloadUrl: productionRelease.windowsDownloadUrl, checksumUrl: productionRelease.checksumUrl },
+        { version: '1.0.17', windowsDownloadUrl: productionRelease.windowsDownloadUrl, checksumUrl: productionRelease.checksumUrl },
     ]);
 
     download('preview');
@@ -186,8 +186,8 @@ for (const isNew of [true, false])
         assert.equal(state.auth, false);
     });
 test('production and preserved Store candidate remain separate with free trials open', () => {
-    assert.equal(productionRelease.version, '1.0.16');
-    assert.match(productionRelease.checksumUrl, /\/download\/v1\.0\.16\/SHA256SUMS\.txt$/);
+    assert.equal(productionRelease.version, '1.0.17');
+    assert.match(productionRelease.checksumUrl, /\/download\/v1\.0\.17\/SHA256SUMS\.txt$/);
     assert.equal(productionRelease.storeCandidateVersion, '1.0.6');
     assert.equal(productionRelease.freeTrialsEnabled, true);
 });
