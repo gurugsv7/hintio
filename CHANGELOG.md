@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.0.18 — 2026-12-14
 
 - Instructions in AI Context now apply to every answer: spoken questions, typed questions and screenshots. Before, screenshot and spoken answers ignored requests such as "explain the code" or "draw a diagram for infra questions". Asked-for diagrams appear as a small text diagram, and requests for longer, paragraph-style answers are followed too.
 - The background code check no longer strips the explanation from a code answer.
+- A long AI Context together with a resume no longer stops the session from starting. The resume is shortened to fit instead.
+- Screenshot answers now use the language and field set for the session, and never translate code.
 
 ## 1.0.17 — 2026-12-14
 

@@ -8,6 +8,7 @@ const {
     classifyInterviewQuestion,
     getQuestionShape,
     buildLiveInterviewPrompt,
+    describeSpokenLanguage,
 } = require('./interviewProfiles');
 const { getGroqApiKey, getInterviewDomain, incrementCharUsage } = require('../storage');
 const { randomUUID } = require('node:crypto');
@@ -17,7 +18,7 @@ const speechStt = require('./speechStt');
 const { enforceIpcRateLimit, enforceNamedRateLimit, ensureStringWithinLimit, hashValue } = require('./abuseProtection');
 const { consumeOpenAIStream } = require('./sseParser');
 const { formatSpokenInterviewAnswer } = require('./answerFormatting');
-const { splitUserContext, userInstructionsBlock, userInstructionsReminder } = require('./userInstructions');
+const { splitUserContext, userInstructionsBlock, userInstructionsReminder, screenSettingsLine } = require('./userInstructions');
 const { LlmKeyPool, parseApiKeys } = require('./llmKeyPool');
 const {
     PROVIDERS,
@@ -1085,8 +1086,8 @@ Rules:
                 {
                     role: 'system',
                     content: `${systemInstruction}
-
-${String(prompt || '')}${userInstructionsBlock(currentCustomPrompt)}`,
+${userInstructionsBlock(currentCustomPrompt) ? "\nTHE RULES BELOW ARE DEFAULTS: the user's own instructions at the end override any of them, including the code-first and no-preamble rules.\n" : ''}
+${String(prompt || '')}${screenSettingsLine(describeSpokenLanguage(currentLanguage), currentInterviewDomain)}${userInstructionsBlock(currentCustomPrompt)}`,
                 },
                 {
                     role: 'user',

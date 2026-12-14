@@ -42,4 +42,13 @@ function userInstructionsReminder(combined = '') {
     return `\n\n(Answer the way my AI Context says, even where that differs from your usual format:\n${instructions})`;
 }
 
-module.exports = { splitUserContext, userInstructionsBlock, userInstructionsReminder };
+/** Screenshot answers otherwise ignore the session's chosen language and field. */
+function screenSettingsLine(languageName = '', field = '') {
+    const parts = [];
+    if (languageName && !/english/i.test(languageName))
+        parts.push(`Write explanations in ${languageName.replace(/^natural spoken /, '')}. Never translate code: keep identifiers, keywords and comments in English, exactly as a programmer would write them.`);
+    if (String(field || '').trim()) parts.push(`The user's field is ${String(field).trim()}; read ambiguous terms in that field.`);
+    return parts.length ? `\n\nSESSION SETTINGS\n${parts.join('\n')}` : '';
+}
+
+module.exports = { splitUserContext, userInstructionsBlock, userInstructionsReminder, screenSettingsLine };

@@ -25,7 +25,7 @@ test('every profile prompt ends with the user instructions, marked as overriding
 test('spoken, typed and screenshot routes all add the block last', () => {
     const runtime = fs.readFileSync(path.join(__dirname, '../src/utils/providerRuntime.js'), 'utf8');
     assert.match(runtime, /ask for something else\. Blank lines between parts\.\*\*\$\{ownBlock\}`/);
-    assert.match(runtime, /\$\{String\(prompt \|\| ''\)\}\$\{userInstructionsBlock\(currentCustomPrompt\)\}`/);
+    assert.match(runtime, /\$\{String\(prompt \|\| ''\)\}\$\{screenSettingsLine\(describeSpokenLanguage\(currentLanguage\), currentInterviewDomain\)\}\$\{userInstructionsBlock\(currentCustomPrompt\)\}`/);
     assert.match(runtime, /systemPrompt = systemPrompt\.replace\(ownBlock, ''\) \+ ownBlock/);
 });
 
@@ -48,4 +48,24 @@ test('each question also carries the AI Context reminder', () => {
     const runtime = fs.readFileSync(path.join(__dirname, '../src/utils/providerRuntime.js'), 'utf8');
     assert.match(runtime, /content: transcription\.trim\(\) \+ userInstructionsReminder\(currentCustomPrompt\)/);
     assert.match(runtime, /\[\.\.\.userContent, \{ type: 'text', text: userInstructionsReminder\(currentCustomPrompt\)\.trim\(\) \}\]/);
+});
+
+test('screenshot answers get the chosen language and field', () => {
+    const { screenSettingsLine } = require('../src/utils/userInstructions');
+    assert.equal(screenSettingsLine('natural spoken English', ''), '');
+    assert.match(screenSettingsLine('natural spoken hi-in', 'Backend engineering'), /Write explanations in hi-in\. Never translate code[\s\S]*field is Backend engineering/);
+});
+
+test('a long AI Context plus a resume still fits the 16,000-character session limit', () => {
+    const vm = require('node:vm');
+    const src = fs.readFileSync(path.join(__dirname, '../src/utils/renderer.js'), 'utf8');
+    const start = src.indexOf('const MAX_COMBINED_CONTEXT');
+    const end = src.indexOf('function deriveSessionLimitMs', start);
+    const build = vm.runInNewContext(src.slice(start, end) + '\nbuildCombinedContext');
+    for (const [c, r] of [[9000, 20000], [30000, 0], [30000, 30000], [100, 100]]) {
+        const out = build({ customPrompt: 'c'.repeat(c), resumeText: 'r'.repeat(r) });
+        assert.ok(out.length <= 16000, `${c}+${r} gave ${out.length}`);
+        assert.ok(out.startsWith('c'));
+    }
+    assert.equal(build({ customPrompt: 'Explain code.', resumeText: 'Five years at Acme' }), 'Explain code.\n\n--- Resume ---\nFive years at Acme');
 });

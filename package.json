@@ -1,7 +1,7 @@
 {
     "name": "hintio",
     "productName": "Hintio",
-    "version": "1.0.17",
+    "version": "1.0.18",
     "hintioUpdateChannel": "preview",
     "description": "Hintio",
     "main": "src/index.js",

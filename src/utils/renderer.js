@@ -143,9 +143,17 @@ function arrayBufferToBase64(buffer) {
     return btoa(binary);
 }
 
+// The session refuses context over 16,000 characters, so a long pasted job
+// description plus a resume used to stop the session from starting at all.
+// Keep the user's own text first and shorten the resume to fit.
+const MAX_COMBINED_CONTEXT = 15_800;
 function buildCombinedContext(prefs) {
-    const custom = (prefs.customPrompt || '').trim();
-    const resume = (prefs.resumeText || '').trim();
+    let custom = (prefs.customPrompt || '').trim();
+    let resume = (prefs.resumeText || '').trim();
+    const cut = '\n[shortened to fit]';
+    if (custom.length > 12_000) custom = custom.slice(0, 12_000) + cut;
+    const room = MAX_COMBINED_CONTEXT - custom.length - 40;
+    if (resume.length > room) resume = room > 200 ? resume.slice(0, room - cut.length) + cut : '';
     if (custom && resume) return `${custom}\n\n--- Resume ---\n${resume}`;
     if (resume) return `--- Resume ---\n${resume}`;
     return custom;
