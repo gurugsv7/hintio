@@ -39,7 +39,7 @@ async function database() {
         '20261112002307_managed_runtime_sessions.sql',
         '20261112003417_managed_runtime_daily_budget.sql',
         '20261203120000_fifteen_day_pass.sql',
-        '20261214150000_managed_runtime_gate.sql',
+        '20261214093406_managed_runtime_gate.sql',
     ])
         await db.exec(migration(file));
 
