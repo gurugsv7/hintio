@@ -727,6 +727,11 @@ export default function App() {
                 }
 
                 setAuthIntent(activeIntent);
+                if (!productionRelease.freeTrialsEnabled) {
+                    setIsAuthModalOpen(false);
+                    triggerDownload(activeIntent === 'download_preview' ? 'preview' : 'production');
+                    return;
+                }
                 await claimTrialAndDownload();
             };
 
@@ -881,6 +886,10 @@ export default function App() {
         }
     };
     const handleDownloadClick = async (intent: DownloadIntent = 'download') => {
+        if (!productionRelease.freeTrialsEnabled) {
+            triggerDownload(intent === 'download_preview' ? 'preview' : 'production');
+            return;
+        }
         trackWebEvent('trial_clicked', 'free_trial');
         setAuthError(null);
         setAuthIntent(intent);

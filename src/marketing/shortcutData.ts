@@ -43,7 +43,7 @@ export const shortcuts: Shortcut[] = [
     },
     {
         keys: ['Ctrl', 'Shift', 'R'],
-        action: 'Dock left + switch to Exam Assistant',
+        action: 'Dock left + switch to Exam Prep',
         detail: 'Changes the profile as well as the position of the window.',
         group: 'Window',
     },
@@ -63,4 +63,4 @@ export function platformKeys(shortcut: Shortcut, platform: 'windows' | 'mac'): s
     if (platform === 'windows') return shortcut.keys;
     return shortcut.macKeys ?? shortcut.keys.map(key => (key === 'Ctrl' ? 'Cmd' : key === 'Alt' ? 'Option' : key));
 }
-export const profiles = ['Job Interview', 'Technical Interview', 'Sales Call', 'Business Meeting', 'Presentation', 'Negotiation', 'Exam Assistant'];
+export const profiles = ['Job Interview', 'Technical Interview', 'Sales Call', 'Business Meeting', 'Presentation', 'Negotiation', 'Exam Prep'];

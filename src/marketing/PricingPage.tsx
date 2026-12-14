@@ -31,6 +31,7 @@ function AssistantStrip() {
 }
 
 export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDownload, onInstallerDownload, checkoutLoading }: PricingPageProps) {
+    const trials = productionRelease.freeTrialsEnabled;
     return (
         <>
             <section className="wrap pricing-page" aria-labelledby="pricing-title">
@@ -43,7 +44,8 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
                     </h1>
                     <p>Get a key for the Windows app. Every plan includes voice, screenshot and typed-question assistance.</p>
                 </header>
-                <div className="pricing-stage" aria-label="Choose your Hintio plan">
+                <div className={trials ? 'pricing-stage' : 'pricing-stage pricing-stage-paid-only'} aria-label="Choose your Hintio plan">
+                    {trials && (
                     <article className="plan-panel plan-trial" aria-labelledby="trial-title">
                         <div className="plan-label">
                             <span>Try the core features</span>
@@ -80,6 +82,7 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
                             Google sign-in required. Trial access expires after 30 days. One trial per account, public IP and browser identifier.
                         </p>
                     </article>
+                    )}
                     <article className="plan-panel plan-monthly" aria-labelledby="monthly-title">
                         <AssistantStrip />
                         <div className="plan-label">
@@ -223,7 +226,7 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
                         <summary>What happens after I choose a plan?</summary>
                         <p>
                             Sign in with Google. For paid plans, review and pay securely through Razorpay. After full captured payment, copy your
-                            access key into Hintio. The free trial does not require a payment card.
+                            access key into Hintio.{trials && ' The free trial does not require a payment card.'}
                         </p>
                     </details>
                     <details>
@@ -241,8 +244,8 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
                         <summary>Are paid sessions limited?</summary>
                         <p>
                             Paid access has no fixed number of sessions or fixed active-session duration. Service-protection limits, provider
-                            availability and network conditions still apply. Each free trial session lasts up to 15 minutes, with three sessions in
-                            total.
+                            availability and network conditions still apply.
+                            {trials && ' Each free trial session lasts up to 15 minutes, with three sessions in total.'}
                         </p>
                     </details>
                     <details>

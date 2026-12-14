@@ -7,6 +7,7 @@ import ts from 'typescript';
 import { productionRelease } from '../src/lib/productionRelease';
 
 const localRequire = createRequire(import.meta.url);
+let release = { ...productionRelease, freeTrialsEnabled: true };
 const source = fs.readFileSync(new URL('../src/marketing/PricingPage.tsx', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, {
     compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -17,7 +18,12 @@ const scope = {
         if (name.endsWith('.css')) return {};
         if (name === '../lib/productAnalytics') return { trackWebEvent: () => {} };
         if (name.includes('BillingManager')) return { default: () => null };
-        if (name.includes('productionRelease')) return { productionRelease };
+        if (name.includes('productionRelease'))
+            return {
+                get productionRelease() {
+                    return release;
+                },
+            };
         return localRequire(name);
     },
 };
@@ -35,7 +41,8 @@ function text(node: unknown): string {
     if (node && typeof node === 'object' && 'props' in node) return text((node as Element).props.children);
     return '';
 }
-function fixture(loading = false) {
+function fixture(loading = false, trials = true) {
+    release = { ...productionRelease, freeTrialsEnabled: trials };
     const calls: string[] = [];
     const root = scope.exports.default({
         onDownload: () => calls.push('trial'),
@@ -90,4 +97,12 @@ test('existing key download stays on the stable installer independently of trial
     (a!.props.onClick as unknown as (event: { preventDefault: () => void }) => void)({ preventDefault: () => (prevented = true) });
     assert.equal(prevented, true);
     assert.deepEqual(f.calls, ['installer'], 'opens the installer download and the SmartScreen guide, not the trial flow');
+});
+
+test('with trials switched off, pricing shows only the paid plans and no trial wording', () => {
+    const f = fixture(false, false);
+    assert.equal(f.nodes.some(n => n.type === 'button' && text(n.props.children).includes('Try Hintio free')), false);
+    assert.equal(f.nodes.some(n => text(n.props.children).includes('Free trial')), false);
+    f.button('Choose monthly');
+    f.button('Choose yearly');
 });

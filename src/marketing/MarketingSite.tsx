@@ -29,7 +29,10 @@ import { shortcuts, profiles, platformKeys, type ShortcutGroup } from './shortcu
 import './marketing.css';
 import PricingPage from './PricingPage';
 import DownloadPage from './DownloadPage';
+import SendToLaptop from './SendToLaptop';
+import { rememberCampaign } from '../lib/campaign';
 import { supabase } from '../lib/supabase';
+import { productionRelease } from '../lib/productionRelease';
 import { completeBillingReturn } from '../lib/billingAccount';
 import {
     analyticsEnabled,
@@ -281,7 +284,8 @@ function FAQ({ items }: { items?: [string, string][] }) {
         ],
         [
             'When does my access expire?',
-            'The free trial has three sessions of up to 15 minutes each and expires after 30 days. Monthly access renews until cancelled. Yearly access is prepaid for 365 days. Paid plans have no fixed session-count allowance; your key must remain active and unexpired.',
+            (productionRelease.freeTrialsEnabled ? 'The free trial has three sessions of up to 15 minutes each and expires after 30 days. ' : '') +
+            'Monthly access renews until cancelled. Yearly access is prepaid for 365 days. Paid plans have no fixed session-count allowance; your key must remain active and unexpired.',
         ],
         [
             'Can I customize the shortcuts?',
@@ -321,7 +325,7 @@ function Home({ onDownload, go }: Pick<Props, 'onDownload'> & { go: (page: Page)
                     </p>
                     <div className="hero-actions">
                         <Button tone="ink" onClick={() => go('/pricing')}>
-                            View plans & free trial <ArrowUpRight size={19} />
+                            {productionRelease.freeTrialsEnabled ? 'View plans & free trial' : 'View plans'} <ArrowUpRight size={19} />
                         </Button>
                         <Button tone="outline" onClick={() => go('/workflows')}>
                             <Play size={16} /> See how it works
@@ -330,6 +334,7 @@ function Home({ onDownload, go }: Pick<Props, 'onDownload'> & { go: (page: Page)
                     <span className="micro-copy">
                         Windows desktop <span>•</span> Activate with a key
                     </span>
+                    <SendToLaptop />
                 </div>
                 <div className="hero-product">
                     <span className="yellow-offset offset-top" />
@@ -440,15 +445,16 @@ function Home({ onDownload, go }: Pick<Props, 'onDownload'> & { go: (page: Page)
             </section>
             <section className="wrap access-teaser">
                 <div>
-                    <span className="section-label">FREE TRIAL + PAID ACCESS</span>
+                    <span className="section-label">{productionRelease.freeTrialsEnabled ? 'FREE TRIAL + PAID ACCESS' : 'MONTHLY + YEARLY ACCESS'}</span>
                     <h2>
                         Test the assistant
                         <br />
                         on your own PC.
                     </h2>
                     <p>
-                        Try three sessions of up to 15 minutes each. Monthly and yearly plans add paid access to the same voice, screenshot and text
-                        features.
+                        {productionRelease.freeTrialsEnabled
+                            ? 'Try three sessions of up to 15 minutes each. Monthly and yearly plans add paid access to the same voice, screenshot and text features.'
+                            : 'Monthly and yearly plans give you the same voice, screenshot and text features. Check that Hintio opens on your PC before you buy.'}
                     </p>
                     <div className="hero-actions">
                         <Button onClick={() => go('/pricing')}>
@@ -774,7 +780,10 @@ function GetStarted({ onDownload, go }: Pick<Props, 'onDownload'> & { go: (page:
                     <Monitor />
                     <div>
                         <h3>Hintio for Windows</h3>
-                        <p>Version 1.0.4 · Try three free sessions, up to 15 minutes each.</p>
+                        <p>
+                            Version {productionRelease.version}
+                            {productionRelease.freeTrialsEnabled ? ' · Try three free sessions, up to 15 minutes each.' : ' · Activate with a monthly or yearly key.'}
+                        </p>
                     </div>
                     <Button onClick={onDownload}>
                         Download desktop app <ArrowUpRight size={19} />
@@ -1159,6 +1168,8 @@ export default function MarketingSite(props: Props) {
     const [analyticsChoice, setAnalyticsChoice] = useState(getAnalyticsChoice);
     const [analyticsPreferencesOpen, setAnalyticsPreferencesOpen] = useState(false);
     const lastTrackedPage = useRef<Page | null>(null);
+    // Keep the link's campaign tags before in-site navigation drops them.
+    useEffect(() => rememberCampaign(), []);
     const canOfferAnalytics = analyticsEnabled && !analyticsPrivacySignal();
 
     useEffect(() => {

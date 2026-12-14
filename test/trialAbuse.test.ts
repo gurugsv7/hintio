@@ -12,6 +12,7 @@ const user = {
 function fixture(options: Record<string, any> = {}) {
     const calls: { name: string; args: any }[] = [];
     const handler = createTrialService({
+        trialsEnabled: options.trialsEnabled ?? true,
         env: () => (options.noSecret ? '' : 'synthetic-server-secret'),
         admin: {
             auth: { getUser: async () => ({ data: { user: options.user === undefined ? user : options.user }, error: options.authError }) },
@@ -152,4 +153,12 @@ test('public health probe fails closed without proxy IP', async () => {
     const r = await h.handler(new Request('https://test.invalid/claim-trial-access/health'));
     assert.equal(r.status, 503);
     assert.deepEqual(await r.json(), { ready: false });
+});
+
+test('switched-off trials refuse new claims before touching auth or the database', async () => {
+    const { call, calls } = fixture({ trialsEnabled: false });
+    const response = await call();
+    assert.equal(response.status, 403);
+    assert.match((await response.json()).error, /no longer available/);
+    assert.deepEqual(calls, []);
 });

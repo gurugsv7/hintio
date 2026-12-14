@@ -1,4 +1,4 @@
-type Dependencies = { admin: any; env: (name: string) => string | undefined };
+type Dependencies = { admin: any; env: (name: string) => string | undefined; trialsEnabled?: boolean };
 const origins = new Set(['https://www.hintio.tech', 'https://hintio.tech', 'http://localhost:3000', 'http://localhost:5174']);
 export function networkAddress(req: Request): string {
     const value = (req.headers.get('cf-connecting-ip') || '').trim();
@@ -23,7 +23,10 @@ export async function keyedHash(secret: string, value: string) {
         .map(v => v.toString(16).padStart(2, '0'))
         .join('');
 }
-export function createTrialService({ admin, env }: Dependencies) {
+// Free trials switched off by the owner on 2026-12-14. Existing trial keys keep working; set true to reopen claims.
+export const FREE_TRIALS_ENABLED = false;
+
+export function createTrialService({ admin, env, trialsEnabled = FREE_TRIALS_ENABLED }: Dependencies) {
     return async (req: Request) => {
         const origin = req.headers.get('origin') || '';
         const cors = {
@@ -45,6 +48,8 @@ export function createTrialService({ admin, env }: Dependencies) {
             }
         }
         if (req.method !== 'POST') return reply({ error: 'Method not allowed' }, 405);
+        if (!trialsEnabled)
+            return reply({ error: 'Free trials are no longer available. Monthly and yearly access is available on the Pricing page.' }, 403);
         if (origin && !origins.has(origin)) return reply({ error: 'Origin not allowed' }, 403);
         const jwt = /^Bearer\s+(.+)$/i.exec(req.headers.get('authorization') || '')?.[1];
         if (!jwt) return reply({ error: 'Sign in with Google to start your trial.' }, 401);

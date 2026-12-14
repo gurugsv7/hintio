@@ -7,6 +7,9 @@ import { productionRelease } from '../src/lib/productionRelease';
 import { previewRelease } from '../src/lib/previewRelease';
 const source = fs.readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
 const parsed = ts.createSourceFile('App.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+// Trial-flow tests below exercise the preserved claim path as if trials were reopened.
+const trialsOn = { ...productionRelease, freeTrialsEnabled: true };
+const trialsOff = { ...productionRelease, freeTrialsEnabled: false };
 function actualFunction(name: string, context: Record<string, unknown>) {
     let declaration: ts.VariableDeclaration | undefined;
     function visit(node: ts.Node) {
@@ -18,7 +21,7 @@ function actualFunction(name: string, context: Record<string, unknown>) {
     const compiled = ts.transpileModule(`const fn=${declaration.initializer!.getText(parsed)};fn;`, {
         compilerOptions: { target: ts.ScriptTarget.ES2022 },
     }).outputText;
-    return vm.runInNewContext(compiled, { trackWebEvent: () => {}, ...context });
+    return vm.runInNewContext(compiled, { trackWebEvent: () => {}, productionRelease: trialsOn, ...context });
 }
 test('stable installer download opens 1.0.14 and the SmartScreen install guide', () => {
     const opened: unknown[][] = [];
@@ -182,9 +185,39 @@ for (const isNew of [true, false])
         assert.equal(state.modal, true);
         assert.equal(state.auth, false);
     });
-test('production and preserved Store candidate remain separate with trials enabled', () => {
+test('production and preserved Store candidate remain separate with free trials switched off', () => {
     assert.equal(productionRelease.version, '1.0.14');
     assert.match(productionRelease.checksumUrl, /\/download\/v1\.0\.14\/SHA256SUMS\.txt$/);
     assert.equal(productionRelease.storeCandidateVersion, '1.0.6');
-    assert.equal(productionRelease.freeTrialsEnabled, true);
+    assert.equal(productionRelease.freeTrialsEnabled, false);
+});
+
+test('with trials switched off, download buttons go straight to the installer without sign-in or a trial claim', async () => {
+    const downloads: unknown[] = [];
+    const click = actualFunction('handleDownloadClick', {
+        productionRelease: trialsOff,
+        setAuthError: () => assert.fail('No auth step'),
+        setAuthIntent: () => assert.fail('No auth step'),
+        supabase: { auth: { getSession: async () => assert.fail('No session lookup') } },
+        setIsAuthModalOpen: () => assert.fail('No sign-in dialog'),
+        claimTrialAndDownload: async () => assert.fail('No trial claim'),
+        triggerDownload: (channel: unknown) => downloads.push(channel),
+    });
+    await click();
+    await click('download_preview');
+    assert.deepEqual(downloads, ['production', 'preview']);
+});
+test('with trials switched off, a stale OAuth download intent downloads instead of claiming a trial', async () => {
+    const downloads: unknown[] = [];
+    const next = actualFunction('continueIntent', {
+        productionRelease: trialsOff,
+        debugLog: () => {},
+        clearIntentMarkers: () => {},
+        setIsAuthModalOpen: () => {},
+        setAuthIntent: () => {},
+        claimTrialAndDownload: async () => assert.fail('No trial claim'),
+        triggerDownload: (channel: unknown) => downloads.push(channel),
+    });
+    await next('download_preview');
+    assert.deepEqual(downloads, ['preview']);
 });

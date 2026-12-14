@@ -79,7 +79,7 @@ export const valueLabels: Record<string, string> = {
     meeting: 'Business Meeting',
     presentation: 'Presentation',
     negotiation: 'Negotiation',
-    exam: 'Exam Assistant',
+    exam: 'Exam Prep',
     under_1m: 'Under 1 minute',
     '1_to_5m': '1 to under 5 minutes',
     '5_to_15m': '5 to under 15 minutes',

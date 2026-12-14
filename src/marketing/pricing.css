@@ -39,6 +39,11 @@
     gap: 18px;
     align-items: stretch;
 }
+.pricing-stage-paid-only {
+    grid-template-columns: 1.08fr 1fr;
+    max-width: 860px;
+    margin-inline: auto;
+}
 .plan-panel {
     min-width: 0;
     border: 1px solid #cfd5e1;
