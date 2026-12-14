@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Instructions in AI Context now apply to every answer: spoken questions, typed questions and screenshots. Before, screenshot and spoken answers ignored requests such as "explain the code" or "draw a diagram for infra questions". Asked-for diagrams appear as a small text diagram.
+- The background code check no longer strips the explanation from a code answer.
+
 ## 1.0.17 — 2026-12-14
 
 - Fixed Ctrl+Shift+Space (focus the text box) and Ctrl+Alt+Enter (send), which did nothing during a session.

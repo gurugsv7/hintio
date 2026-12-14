@@ -1,4 +1,5 @@
 const { normalizeProfile, isInterviewProfile, describeSpokenLanguage } = require('./interviewProfiles');
+const { userInstructionsBlock } = require('./userInstructions');
 
 const profilePrompts = {
     interview: {
@@ -282,6 +283,8 @@ function getSystemPrompt(profile, customPrompt = '', googleSearchEnabled = true,
     if (isInterviewProfile(resolvedProfile)) {
         systemPrompt += buildDomainLockBlock(options.domain, options.languageCode);
     }
+
+    systemPrompt += userInstructionsBlock(customPrompt);
 
     return systemPrompt;
 }

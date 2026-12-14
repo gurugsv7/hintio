@@ -17,6 +17,7 @@ const speechStt = require('./speechStt');
 const { enforceIpcRateLimit, enforceNamedRateLimit, ensureStringWithinLimit, hashValue } = require('./abuseProtection');
 const { consumeOpenAIStream } = require('./sseParser');
 const { formatSpokenInterviewAnswer } = require('./answerFormatting');
+const { splitUserContext, userInstructionsBlock } = require('./userInstructions');
 const { LlmKeyPool, parseApiKeys } = require('./llmKeyPool');
 const {
     PROVIDERS,
@@ -656,8 +657,18 @@ function buildFastInterviewSystemPrompt(questionShape, customContext = '') {
         questionShape,
     });
 
-    const compactContext = compactFastContext(customContext);
-    const finalPrompt = compactContext ? `${basePrompt}\n\nCandidate context:\n${compactContext}` : basePrompt;
+    // The resume is background; the user's own AI Context text goes last so it can override the shape.
+    const compactContext = compactFastContext(splitUserContext(customContext).resume);
+    const finalPrompt = compactContext ? `${basePrompt}\n\nCandidate resume:\n${compactContext}` : basePrompt;
+
+    const ownBlock = userInstructionsBlock(customContext);
+    if (ownBlock) {
+        // The user's own rules win: drop the built-in ban on diagrams and let them lengthen the answer.
+        const opened = finalPrompt
+            .replace('Do not draw ASCII diagrams. ', '')
+            .replace('- No code blocks, bullets, headers or markdown.', '- No headers. A fenced block is allowed only for code or a diagram the user asked for.');
+        return `${opened}\n\n**REMEMBER: about ${questionShape.seconds} seconds of speech plus anything the user's instructions below ask for. Short lines, blank lines between parts, never long paragraphs.**${ownBlock}`;
+    }
 
     // Re-enforce the shape at the end, where it has the most effect.
     return `${finalPrompt}\n\n**REMEMBER: about ${questionShape.seconds} seconds of speech. Hold the shape above. Blank lines between parts. No paragraphs.**`;
@@ -707,7 +718,8 @@ Task:
 - Do NOT rewrite the whole solution for style, uniqueness, or preference.
 - Do NOT change algorithm/design unless the current one is objectively incorrect.
 - If no real bug/error exists, return the candidate answer unchanged.
-- Return only the final code/answer text with no explanation.`,
+- Return the whole candidate answer, keeping its explanation, diagrams and wording exactly as they are; change only the broken code lines.
+- Add no commentary of your own.`,
         },
         {
             role: 'user',
@@ -1071,7 +1083,7 @@ Rules:
                     role: 'system',
                     content: `${systemInstruction}
 
-${String(prompt || '')}`,
+${String(prompt || '')}${userInstructionsBlock(currentCustomPrompt)}`,
                 },
                 {
                     role: 'user',
@@ -1511,6 +1523,10 @@ function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}
                 // Append strict format enforcement for interview questions (spaced pointers, simple language)
                 systemPrompt += `\n\n**INTERVIEW QUESTION DETECTED - STRICT FORMAT:**\n\n[POINTER 1]\n(One short line. Simple words.)\n\n[POINTER 2]\n(One or two short lines.)\n\n[POINTER 3]\n(One or two short lines.)\n\nUse BLANK LINES between pointers. Use SIMPLE words (no jargon). Give sentence starters, not full explanations. NO because/however/therefore. 30 seconds max.`;
             }
+
+            // The user's own AI Context instructions stay last, so they still override the strict format.
+            const ownBlock = userInstructionsBlock(currentCustomPrompt);
+            if (ownBlock) systemPrompt = systemPrompt.replace(ownBlock, '') + ownBlock;
 
             currentSystemPrompt = systemPrompt;
         }
