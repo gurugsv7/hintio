@@ -53,6 +53,7 @@ const DEFAULT_PREFERENCES = {
     hideFromTaskbar: true,
     audioMode: 'speaker_only',
     usageAnalytics: true,
+    developerMode: false,
     fontSize: 'medium',
     backgroundTransparency: 0.8,
     theme: 'dark',
@@ -278,6 +279,7 @@ const PREFERENCE_KEYS = {
     advancedMode: value => ensureBoolean(value, 'preferences.advancedMode'),
     hideFromTaskbar: value => ensureBoolean(value, 'preferences.hideFromTaskbar'),
     usageAnalytics: value => ensureBoolean(value, 'preferences.usageAnalytics'),
+    developerMode: value => ensureBoolean(value, 'preferences.developerMode'),
     audioMode: value => {
         const mode = sanitizeText(String(value), { fieldName: 'preferences.audioMode', maxLength: 20, multiline: false });
         if (!['speaker_only', 'mic_only', 'both', 'none'].includes(mode)) {

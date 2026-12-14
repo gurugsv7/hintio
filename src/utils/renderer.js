@@ -1992,6 +1992,11 @@ const hintio = {
         check: () => ipcRenderer.invoke('updates:check'),
         openInstaller: () => ipcRenderer.invoke('updates:open-installer'),
     },
+    developer: {
+        getState: () => ipcRenderer.invoke('developer:get-state'),
+        setCaptureVisible: visible => ipcRenderer.invoke('developer:set-capture-visible', visible === true),
+        openDataFolder: () => ipcRenderer.invoke('developer:open-data-folder'),
+    },
 
     // Element access
     element: () => hintioApp,

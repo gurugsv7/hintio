@@ -225,6 +225,17 @@ export class HintioApp extends LitElement {
             font-family: var(--font-mono);
         }
 
+        .capture-visible-pill {
+            font-size: 11px;
+            white-space: nowrap;
+            padding: 4px 8px;
+            border-radius: 999px;
+            color: var(--warning);
+            border: 1px solid var(--warning);
+            background: transparent;
+            cursor: pointer;
+        }
+
         .top-nav button,
         .live-bar button,
         .live-bar .clickable {
@@ -501,6 +512,7 @@ export class HintioApp extends LitElement {
         shouldAnimateResponse: { type: Boolean },
         _storageLoaded: { state: true },
         _updateAvailable: { state: true },
+        _captureVisible: { state: true },
         _updateState: { state: true },
         _whisperDownloading: { state: true },
         _awaitingScreenAnalysis: { state: true },
@@ -609,6 +621,9 @@ export class HintioApp extends LitElement {
             ipcRenderer.on('update-status', (_, status) => this.setStatus(status));
             ipcRenderer.on('click-through-toggled', (_, isEnabled) => {
                 this._isClickThrough = isEnabled;
+            });
+            ipcRenderer.on('developer:capture-visible', (_, visible) => {
+                this._captureVisible = visible === true;
             });
             ipcRenderer.on('reconnect-failed', (_, data) => this.addNewResponse(data.message));
             ipcRenderer.on('whisper-downloading', (_, downloading) => {
@@ -1213,6 +1228,15 @@ export class HintioApp extends LitElement {
 
                 <!-- End: version tag + wc buttons -->
                 <div class="nav-end">
+                    ${this._captureVisible
+                        ? html`<button
+                              class="capture-visible-pill"
+                              title="Hintio shows in screen shares, recordings and screenshots. Turn it off in Settings, Developer."
+                              @click=${() => this.navigate('customize')}
+                          >
+                              Visible on screen share
+                          </button>`
+                        : ''}
                     <button
                         class="version-tag"
                         style="cursor:pointer;background:transparent;border:1px solid var(--border);padding:5px 8px;max-width:150px;white-space:nowrap;font-size:11px;color:var(--text-primary)"

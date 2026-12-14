@@ -1,6 +1,7 @@
 import '../icons/HintioIcon.js';
 import { html, css, LitElement } from '../../assets/lit-core-2.7.4.min.js';
 import { unifiedPageStyles } from './sharedPageStyles.js';
+import { createTapCounter, handleDeveloperTap } from '../../utils/developerTaps.js';
 
 export class CustomizeView extends LitElement {
     static styles = [
@@ -270,6 +271,38 @@ export class CustomizeView extends LitElement {
                 flex-wrap: wrap;
                 gap: 8px;
             }
+
+            /* ── Developer ── */
+            .developer-note {
+                margin: var(--space-sm) 0;
+                color: var(--text-secondary);
+                font-size: var(--font-size-xs);
+                line-height: 1.5;
+            }
+
+            .developer-details {
+                display: grid;
+                grid-template-columns: max-content 1fr;
+                gap: 4px 12px;
+                margin: 0 0 var(--space-sm);
+                font-size: var(--font-size-xs);
+            }
+
+            .developer-details div {
+                display: contents;
+            }
+
+            .developer-details dt {
+                color: var(--text-secondary);
+            }
+
+            .developer-details dd {
+                margin: 0;
+                color: var(--text-primary);
+                font-family: var(--font-mono);
+                word-break: break-all;
+                user-select: text;
+            }
             .data-confirmation {
                 padding: 14px;
                 border-left: 2px solid var(--danger);
@@ -318,6 +351,10 @@ export class CustomizeView extends LitElement {
         isRestoring: { type: Boolean },
         clearStatusMessage: { type: String },
         clearStatusType: { type: String },
+        developerMode: { type: Boolean },
+        developerState: { type: Object },
+        developerStatus: { type: String },
+        developerTapStatus: { type: String },
     };
 
     constructor() {
@@ -347,6 +384,11 @@ export class CustomizeView extends LitElement {
         this.usageAnalytics = false;
         this.customPrompt = '';
         this.theme = 'dark';
+        this.developerMode = false;
+        this.developerState = null;
+        this.developerStatus = '';
+        this.developerTapStatus = '';
+        this._developerTaps = createTapCounter();
         this._loadFromStorage();
     }
 
@@ -365,6 +407,8 @@ export class CustomizeView extends LitElement {
             this.usageAnalytics = prefs.usageAnalytics === true;
             this.customPrompt = prefs.customPrompt ?? '';
             this.theme = prefs.theme ?? 'dark';
+            this.developerMode = prefs.developerMode === true;
+            if (this.developerMode) void this._loadDeveloperState();
             if (keybinds) {
                 this.keybinds = { ...this.getDefaultKeybinds(), ...keybinds };
             }
@@ -893,7 +937,9 @@ export class CustomizeView extends LitElement {
                 ${this.getKeybindActions().map(
                     action => html`
                         <div class="keybind-row">
-                            <span class="keybind-name">${action.name}</span>
+                            <span class="keybind-name" @click=${action.key === 'toggleVisibility' ? () => this._onToggleVisibilityTap() : null}
+                                >${action.name}</span
+                            >
                             <input
                                 type="text"
                                 class="control keybind-input"
@@ -911,6 +957,126 @@ export class CustomizeView extends LitElement {
                     <button class="control" style="width:auto;padding:8px 10px;" @click=${this.resetKeybinds}>Reset to defaults</button>
                 </div>
                 ${this.shortcutError ? html`<p class="appearance-note" role="alert">${this.shortcutError}</p>` : ''}
+                ${this.developerTapStatus ? html`<p class="appearance-note" role="status">${this.developerTapStatus}</p>` : ''}
+            </section>
+        `;
+    }
+
+    async _loadDeveloperState() {
+        try {
+            const state = await hintio.developer.getState();
+            if (state?.success) this.developerState = state;
+        } catch {
+            // Keep the last known details when the main process is unavailable.
+        }
+    }
+
+    async _onToggleVisibilityTap() {
+        const wasOn = this.developerMode;
+        const { enabled, message } = await handleDeveloperTap(this._developerTaps, wasOn);
+        this.developerTapStatus = message;
+        if (enabled && !wasOn) {
+            this.developerMode = true;
+            await this._loadDeveloperState();
+        }
+    }
+
+    async handleCaptureVisibleChange(event) {
+        const checkbox = event.target;
+        checkbox.disabled = true;
+        try {
+            const result = await hintio.developer.setCaptureVisible(checkbox.checked);
+            if (!result?.success) throw new Error(result?.error || 'Could not change screen capture visibility.');
+            this.developerState = { ...this.developerState, captureVisible: result.captureVisible };
+            this.developerStatus = result.captureVisible
+                ? 'Hintio now shows in screen shares, recordings and screenshots.'
+                : 'Hintio is hidden from screen capture again.';
+        } catch (error) {
+            this.developerStatus = error.message;
+        } finally {
+            checkbox.checked = this.developerState?.captureVisible === true;
+            checkbox.disabled = false;
+        }
+    }
+
+    async copyDeveloperDetails() {
+        const state = this.developerState || {};
+        const text = [
+            `Hintio ${state.version}`,
+            `Electron ${state.electron} · Chromium ${state.chrome} · Node ${state.node}`,
+            `System ${state.platform}`,
+            `Install folder ${state.installFolder}`,
+            `Data folder ${state.dataFolder}`,
+        ].join('\n');
+        try {
+            await navigator.clipboard.writeText(text);
+            this.developerStatus = 'Details copied.';
+        } catch {
+            this.developerStatus = 'Copy was unavailable. Select the details above to copy them.';
+        }
+    }
+
+    async openDataFolder() {
+        try {
+            const result = await hintio.developer.openDataFolder();
+            this.developerStatus = result?.success ? '' : result?.error || 'Could not open the data folder.';
+        } catch {
+            this.developerStatus = 'Could not open the data folder.';
+        }
+    }
+
+    async turnOffDeveloperMode() {
+        try {
+            if (this.developerState?.captureVisible) {
+                const hidden = await hintio.developer.setCaptureVisible(false);
+                if (!hidden?.success) throw new Error(hidden?.error || 'Could not hide Hintio from screen capture.');
+            }
+            const result = await hintio.storage.updatePreference('developerMode', false);
+            if (!result?.success) throw new Error(result?.error || 'Could not turn off developer mode.');
+            this.developerMode = false;
+            this.developerState = null;
+            this.developerStatus = '';
+            this.developerTapStatus = 'Developer mode is off.';
+        } catch (error) {
+            this.developerStatus = error.message;
+        }
+    }
+
+    renderDeveloperSection() {
+        if (!this.developerMode) return '';
+        const state = this.developerState || {};
+        const details = [
+            ['Version', state.version],
+            ['Electron', state.electron],
+            ['Chromium', state.chrome],
+            ['Node', state.node],
+            ['System', state.platform],
+            ['Install folder', state.installFolder],
+            ['Data folder', state.dataFolder],
+        ];
+        return html`
+            <section class="surface" aria-labelledby="developer-title">
+                <div class="surface-header">
+                    <hintio-icon class="icon" style="font-size:16px;color:#6366F1" name="terminal"></hintio-icon>
+                    <div class="surface-title" id="developer-title">Developer</div>
+                </div>
+                <label class="toggle-row">
+                    <input class="toggle-input" type="checkbox" .checked=${state.captureVisible === true} @change=${this.handleCaptureVisibleChange} />
+                    <span class="toggle-label">Show Hintio in screen shares, recordings and screenshots</span>
+                </label>
+                <p class="developer-note">
+                    Hintio is normally hidden from screen capture. Turn this on to record a demo or take screenshots. It turns off again when
+                    Hintio restarts.
+                </p>
+                <dl class="developer-details">
+                    ${details.map(([name, value]) => html`<div><dt>${name}</dt><dd>${value || '—'}</dd></div>`)}
+                </dl>
+                <div class="data-actions">
+                    <button class="control" style="width:auto;padding:8px 10px;" @click=${this.copyDeveloperDetails}>Copy details</button>
+                    <button class="control" style="width:auto;padding:8px 10px;" @click=${this.openDataFolder}>Open data folder</button>
+                    <button class="control" style="width:auto;padding:8px 10px;" @click=${this.turnOffDeveloperMode}>Turn off developer mode</button>
+                </div>
+                ${this.developerStatus ? html`<p class="appearance-note" role="status" style="margin-top:8px;">${this.developerStatus}</p>` : ''}
             </section>
         `;
     }
@@ -1047,7 +1213,7 @@ export class CustomizeView extends LitElement {
                         </div>
                     </div>
                     ${this.renderAudioSection()} ${this.renderLanguageSection()} ${this.renderAppearanceSection()} ${this.renderKeyboardSection()}
-                    ${this.renderPrivacySection()}
+                    ${this.renderPrivacySection()} ${this.renderDeveloperSection()}
                 </div>
             </div>
         `;

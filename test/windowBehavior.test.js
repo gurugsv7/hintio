@@ -16,7 +16,9 @@ function windowHarness(sources, preferences = {}, platform = 'win32') {
             once.set(name, fn);
         },
         on() {},
-        send() {},
+        send(...args) {
+            methods.push(['send', ...args]);
+        },
     };
     let window;
     class BrowserWindow {
@@ -42,7 +44,7 @@ function windowHarness(sources, preferences = {}, platform = 'win32') {
         }
     }
     const electron = {
-        app: { isPackaged: true },
+        app: { isPackaged: true, getVersion: () => '1.0.16' },
         BrowserWindow,
         screen: { getPrimaryDisplay: () => ({ workAreaSize: { width: 1920, height: 1080 }, workArea: { width: 1920, height: 1080, x: 0, y: 0 } }) },
         globalShortcut: { register: () => true, unregisterAll() {} },
@@ -60,12 +62,17 @@ function windowHarness(sources, preferences = {}, platform = 'win32') {
                 return sources;
             },
         },
-        shell: { openExternal: async () => {} },
+        shell: { openExternal: async () => {}, openPath: async folder => (methods.push(['openPath', folder]), '') },
     };
     const context = {
         module: { exports: {} },
-        require: name => (name === 'electron' ? electron : name === '../storage' ? { getKeybinds: () => null, getPreferences: () => preferences } : require(name)),
-        process: { platform },
+        require: name =>
+            name === 'electron'
+                ? electron
+                : name === '../storage'
+                  ? { getKeybinds: () => null, getPreferences: () => preferences, getConfigDir: () => 'C:\\data\\hintio-config' }
+                  : require(name),
+        process: { platform, arch: 'x64', versions: { electron: '1', chrome: '2', node: '3' }, execPath: 'C:\\Hintio\\app-1.0.16\\Hintio.exe', env: {} },
         console,
         setTimeout() {},
         clearTimeout() {},
@@ -77,7 +84,7 @@ function windowHarness(sources, preferences = {}, platform = 'win32') {
     };
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/utils/window.js'), 'utf8'), context);
     context.module.exports.createWindow(() => {}, { current: null });
-    return { options, events, methods, displayHandler };
+    return { options, events, methods, displayHandler, ipc };
 }
 test('Windows taskbar visibility follows the saved preference with no enforcement loops', () => {
     const h = windowHarness([]);
@@ -106,4 +113,40 @@ test('screen capture includes loopback only when audio was requested', async () 
         assert.equal(chosen.video.id, 'screen:0');
         assert.equal(chosen.audio, audioRequested ? 'loopback' : undefined);
     }
+});
+test('the window starts hidden from screen capture, and only developer mode can show it', async () => {
+    const off = windowHarness([]);
+    assert.deepEqual(off.methods.find(row => row[0] === 'setContentProtection'), ['setContentProtection', true]);
+    const refused = await off.ipc.get('developer:set-capture-visible')({}, true);
+    assert.equal(refused.success, false);
+    assert.equal(off.methods.filter(row => row[0] === 'setContentProtection').length, 1);
+    assert.equal((await off.ipc.get('developer:open-data-folder')()).success, false);
+
+    const on = windowHarness([], { developerMode: true });
+    assert.deepEqual({ ...(await on.ipc.get('developer:set-capture-visible')({}, true)) }, { success: true, captureVisible: true });
+    assert.deepEqual(on.methods.slice(-2), [
+        ['setContentProtection', false],
+        ['send', 'developer:capture-visible', true],
+    ]);
+    const state = await on.ipc.get('developer:get-state')();
+    assert.equal(state.captureVisible, true);
+    assert.equal(state.version, '1.0.16');
+    assert.equal(state.dataFolder, 'C:\\data\\hintio-config');
+
+    // Anything but true hides it again.
+    assert.equal((await on.ipc.get('developer:set-capture-visible')({}, 'yes')).captureVisible, false);
+    assert.deepEqual(on.methods.slice(-2), [
+        ['setContentProtection', true],
+        ['send', 'developer:capture-visible', false],
+    ]);
+    assert.equal((await on.ipc.get('developer:open-data-folder')()).success, true);
+    assert.deepEqual(on.methods.at(-1), ['openPath', 'C:\\data\\hintio-config']);
+});
+
+test('a new window is hidden from screen capture even after developer mode showed the last one', async () => {
+    const first = windowHarness([], { developerMode: true });
+    await first.ipc.get('developer:set-capture-visible')({}, true);
+    const next = windowHarness([], { developerMode: true });
+    assert.deepEqual(next.methods.find(row => row[0] === 'setContentProtection'), ['setContentProtection', true]);
+    assert.equal((await next.ipc.get('developer:get-state')()).captureVisible, false);
 });

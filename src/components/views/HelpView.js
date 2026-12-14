@@ -2,6 +2,7 @@ import '../icons/HintioIcon.js';
 import { html, css, LitElement } from '../../assets/lit-core-2.7.4.min.js';
 import { unifiedPageStyles } from './sharedPageStyles.js';
 import { SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_EMAIL_URL, SUPPORT_WHATSAPP_URL } from '../../utils/supportDetails.js';
+import { createTapCounter, handleDeveloperTap } from '../../utils/developerTaps.js';
 
 export class HelpView extends LitElement {
     static styles = [
@@ -126,6 +127,12 @@ export class HelpView extends LitElement {
                 background: var(--bg-hover);
             }
 
+            .developer-status {
+                margin: var(--space-sm) 0 0;
+                color: var(--text-secondary);
+                font-size: 12px;
+            }
+
             .shortcut-label {
                 color: var(--text-secondary);
                 font-size: 12px;
@@ -218,6 +225,7 @@ export class HelpView extends LitElement {
         onExternalLinkClick: { type: Function },
         contactStatus: { type: String },
         keybinds: { type: Object },
+        developerStatus: { type: String },
     };
 
     constructor() {
@@ -225,12 +233,22 @@ export class HelpView extends LitElement {
         this.contactStatus = '';
         this.onExternalLinkClick = async url => window.electronAPI?.invoke('open-external', url);
         this.keybinds = this.getDefaultKeybinds();
+        this.developerStatus = '';
+        this._developerMode = false;
+        this._developerTaps = createTapCounter();
         this._loadKeybinds();
+    }
+
+    async _onToggleVisibilityTap() {
+        const { enabled, message } = await handleDeveloperTap(this._developerTaps, this._developerMode);
+        this._developerMode = enabled;
+        this.developerStatus = message;
     }
 
     async _loadKeybinds() {
         try {
-            const keybinds = await hintio.storage.getKeybinds();
+            const [keybinds, prefs] = await Promise.all([hintio.storage.getKeybinds(), hintio.storage.getPreferences()]);
+            this._developerMode = prefs?.developerMode === true;
             if (keybinds) {
                 this.keybinds = { ...this.getDefaultKeybinds(), ...keybinds };
                 this.requestUpdate();
@@ -289,7 +307,7 @@ export class HelpView extends LitElement {
             ['Move Down', this.keybinds.moveDown],
             ['Move Left', this.keybinds.moveLeft],
             ['Move Right', this.keybinds.moveRight],
-            ['Toggle Visibility', this.keybinds.toggleVisibility],
+            ['Toggle Visibility', this.keybinds.toggleVisibility, () => this._onToggleVisibilityTap()],
             ['Click-through', this.keybinds.toggleClickThrough],
             ['Next Step', this.keybinds.nextStep],
             ['Multi Screenshot Answer (Max 3)', this.keybinds.dualScreenshot],
@@ -386,14 +404,15 @@ export class HelpView extends LitElement {
                         </div>
                         <div class="shortcut-grid">
                             ${shortcutRows.map(
-                                ([label, keys]) => html`
-                                    <div class="shortcut-row">
+                                ([label, keys, onTap]) => html`
+                                    <div class="shortcut-row" @click=${onTap ?? null}>
                                         <span class="shortcut-label">${label}</span>
                                         <span class="shortcut-keys">${this._formatKeybind(keys)}</span>
                                     </div>
                                 `
                             )}
                         </div>
+                        ${this.developerStatus ? html`<p class="developer-status" role="status">${this.developerStatus}</p>` : ''}
                     </section>
                 </div>
             </div>

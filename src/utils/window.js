@@ -1,9 +1,11 @@
 const { BrowserWindow, globalShortcut, ipcMain, screen, shell } = require('electron');
+const os = require('node:os');
 const path = require('node:path');
 const storage = require('../storage');
 
 let mouseEventsIgnored = false;
 let currentView = 'main';
+let captureVisible = false;
 
 const DEFAULT_WIDTH = 1080;
 const DEFAULT_HEIGHT = 560;
@@ -114,8 +116,9 @@ function createWindow(sendToRenderer, providerSessionRef) {
 
     mainWindow.setResizable(true);
     // Recording switch for demo videos. Only works when running from source, never in a packaged build.
-    const allowCapture = !require('electron').app.isPackaged && process.env.HINTIO_ALLOW_CAPTURE === '1';
-    mainWindow.setContentProtection(!visibleMode && !allowCapture);
+    // Developer mode can also show the window to screen capture; that resets to hidden on every launch.
+    captureVisible = !require('electron').app.isPackaged && process.env.HINTIO_ALLOW_CAPTURE === '1';
+    mainWindow.setContentProtection(!visibleMode && !captureVisible);
     mainWindow.setVisibleOnAllWorkspaces(!visibleMode, { visibleOnFullScreen: !visibleMode });
 
     // Hide from Mission Control on macOS
@@ -425,6 +428,39 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, providerSessionRef) 
             console.error('Error toggling window visibility:', error);
             return { success: false, error: error.message };
         }
+    });
+
+    // Developer mode: unlocked by tapping "Toggle Visibility" seven times in a shortcut list.
+    const developerModeOn = () => storage.getPreferences().developerMode === true;
+
+    ipcMain.handle('developer:get-state', () => {
+        const { app } = require('electron');
+        return {
+            success: true,
+            captureVisible,
+            version: app.getVersion(),
+            electron: process.versions.electron,
+            chrome: process.versions.chrome,
+            node: process.versions.node,
+            platform: `${process.platform} ${process.arch} ${os.release()}`,
+            installFolder: path.dirname(process.execPath),
+            dataFolder: storage.getConfigDir(),
+        };
+    });
+
+    ipcMain.handle('developer:set-capture-visible', (event, visible) => {
+        if (mainWindow.isDestroyed()) return { success: false, error: 'Window has been destroyed' };
+        if (visible === true && !developerModeOn()) return { success: false, error: 'Turn on developer mode first.' };
+        captureVisible = visible === true;
+        mainWindow.setContentProtection(!captureVisible);
+        mainWindow.webContents.send('developer:capture-visible', captureVisible);
+        return { success: true, captureVisible };
+    });
+
+    ipcMain.handle('developer:open-data-folder', async () => {
+        if (!developerModeOn()) return { success: false, error: 'Turn on developer mode first.' };
+        const error = await shell.openPath(storage.getConfigDir());
+        return error ? { success: false, error } : { success: true };
     });
 
     ipcMain.handle('update-sizes', async event => {

@@ -7,6 +7,9 @@ const invokeChannels = new Set([
     'auth:calibration-transcribe',
     'clear-runtime-provider-secrets',
     'close-session',
+    'developer:get-state',
+    'developer:open-data-folder',
+    'developer:set-capture-visible',
     'get-app-version',
     'updates:get-state',
     'updates:check',
@@ -73,6 +76,7 @@ const sendChannels = new Set([
 const receiveChannels = new Set([
     'clear-sensitive-data',
     'click-through-toggled',
+    'developer:capture-visible',
     'navigate-next-response',
     'navigate-previous-response',
     'new-response',
