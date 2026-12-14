@@ -24,7 +24,7 @@ test('every profile prompt ends with the user instructions, marked as overriding
 
 test('spoken, typed and screenshot routes all add the block last', () => {
     const runtime = fs.readFileSync(path.join(__dirname, '../src/utils/providerRuntime.js'), 'utf8');
-    assert.match(runtime, /never long paragraphs\.\*\*\$\{ownBlock\}`/);
+    assert.match(runtime, /ask for something else\. Blank lines between parts\.\*\*\$\{ownBlock\}`/);
     assert.match(runtime, /\$\{String\(prompt \|\| ''\)\}\$\{userInstructionsBlock\(currentCustomPrompt\)\}`/);
     assert.match(runtime, /systemPrompt = systemPrompt\.replace\(ownBlock, ''\) \+ ownBlock/);
 });
@@ -33,4 +33,19 @@ test('the code checker keeps explanations', () => {
     const runtime = fs.readFileSync(path.join(__dirname, '../src/utils/providerRuntime.js'), 'utf8');
     assert.ok(!runtime.includes('Return only the final code/answer text with no explanation.'));
     assert.match(runtime, /keeping its explanation, diagrams and wording exactly as they are/);
+});
+
+test('a length request in AI Context is honoured and its paragraphs are not split', () => {
+    assert.match(userInstructionsBlock('Give long answers in full paragraphs.'), /if it asks for long answers, full paragraphs or more detail, write them that way/);
+    const runtime = fs.readFileSync(path.join(__dirname, '../src/utils/providerRuntime.js'), 'utf8');
+    assert.match(runtime, /isInterview && !userInstructionsBlock\(currentCustomPrompt\) \? formatInterviewAnswer/);
+});
+
+test('each question also carries the AI Context reminder', () => {
+    const { userInstructionsReminder } = require('../src/utils/userInstructions');
+    assert.equal(userInstructionsReminder(''), '');
+    assert.match(userInstructionsReminder('Use full paragraphs.'), /Answer the way my AI Context says[\s\S]*Use full paragraphs\./);
+    const runtime = fs.readFileSync(path.join(__dirname, '../src/utils/providerRuntime.js'), 'utf8');
+    assert.match(runtime, /content: transcription\.trim\(\) \+ userInstructionsReminder\(currentCustomPrompt\)/);
+    assert.match(runtime, /\[\.\.\.userContent, \{ type: 'text', text: userInstructionsReminder\(currentCustomPrompt\)\.trim\(\) \}\]/);
 });

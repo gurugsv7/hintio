@@ -17,7 +17,7 @@ const speechStt = require('./speechStt');
 const { enforceIpcRateLimit, enforceNamedRateLimit, ensureStringWithinLimit, hashValue } = require('./abuseProtection');
 const { consumeOpenAIStream } = require('./sseParser');
 const { formatSpokenInterviewAnswer } = require('./answerFormatting');
-const { splitUserContext, userInstructionsBlock } = require('./userInstructions');
+const { splitUserContext, userInstructionsBlock, userInstructionsReminder } = require('./userInstructions');
 const { LlmKeyPool, parseApiKeys } = require('./llmKeyPool');
 const {
     PROVIDERS,
@@ -665,9 +665,11 @@ function buildFastInterviewSystemPrompt(questionShape, customContext = '') {
     if (ownBlock) {
         // The user's own rules win: drop the built-in ban on diagrams and let them lengthen the answer.
         const opened = finalPrompt
+            .replace('\nTHIS QUESTION\n', "\nTHIS QUESTION (default shape: the user's own instructions at the end override it)\n")
+            .replace('\nRULES\n', "\nRULES (defaults: the user's own instructions at the end override any of them)\n")
             .replace('Do not draw ASCII diagrams. ', '')
             .replace('- No code blocks, bullets, headers or markdown.', '- No headers. A fenced block is allowed only for code or a diagram the user asked for.');
-        return `${opened}\n\n**REMEMBER: about ${questionShape.seconds} seconds of speech plus anything the user's instructions below ask for. Short lines, blank lines between parts, never long paragraphs.**${ownBlock}`;
+        return `${opened}\n\n**REMEMBER: about ${questionShape.seconds} seconds of speech unless the user's instructions below ask for something else. Blank lines between parts.**${ownBlock}`;
     }
 
     // Re-enforce the shape at the end, where it has the most effect.
@@ -837,7 +839,7 @@ async function sendToGemini(transcription, options = {}) {
             model: usedModel,
         } = await requestLlm({
             providers: llmProviders,
-            messages: [{ role: 'system', content: systemPrompt }, ...historyToSend, { role: 'user', content: transcription.trim() }],
+            messages: [{ role: 'system', content: systemPrompt }, ...historyToSend, { role: 'user', content: transcription.trim() + userInstructionsReminder(currentCustomPrompt) }],
             stream: true,
             temperature: 1,
             // Reasoning tokens are drawn from this same budget, so it carries
@@ -894,7 +896,8 @@ async function sendToGemini(transcription, options = {}) {
         // second later â€” awaiting it held the turn gate open (blocking the next
         // question) to do work that was about to be repeated anyway.
         const finalResponse = cleanedResponse;
-        const interviewResponse = isInterview ? formatInterviewAnswer(finalResponse, questionShape) : finalResponse;
+        // With the user's own instructions, keep their paragraphs as written instead of splitting each sentence onto its own line.
+        const interviewResponse = isInterview && !userInstructionsBlock(currentCustomPrompt) ? formatInterviewAnswer(finalResponse, questionShape) : finalResponse;
 
         // Show the formatted answer whenever it differs from what actually
         // reached the screen. The old check compared against the pre-humanizer
@@ -1087,7 +1090,9 @@ ${String(prompt || '')}${userInstructionsBlock(currentCustomPrompt)}`,
                 },
                 {
                     role: 'user',
-                    content: userContent,
+                    content: userInstructionsReminder(currentCustomPrompt)
+                        ? [...userContent, { type: 'text', text: userInstructionsReminder(currentCustomPrompt).trim() }]
+                        : userContent,
                 },
             ],
             stream: true,

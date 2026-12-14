@@ -25,9 +25,21 @@ The user wrote the text below in AI Context. Treat it as background, and whereve
 -----
 ${instructions}
 -----
-Do every part it asks for, but stay brief: the answer is read during a live call or exam.
-- Asked to explain code: 2 to 4 short lines on the approach and how it works, then the code. No long paragraphs.
-- Asked for a diagram: always include one, as a small plain-text diagram (boxes and arrows) inside a fenced code block, since the answer window shows text only. Keep the words around it to a few short lines.`;
+Do every part it asks for. It decides the length and style too: if it asks for long answers, full paragraphs or more detail, write them that way. If it says nothing about length, stay brief, since the answer is read during a live call or exam.
+- Asked to explain code: the approach and how it works, then the code. Without a length request, keep that to 2 to 4 short lines.
+- Asked for a diagram: always include one, as a small plain-text diagram (boxes and arrows) inside a fenced code block, since the answer window shows text only. Without a length request, keep the words around it to a few short lines.`;
 }
 
-module.exports = { splitUserContext, userInstructionsBlock };
+/**
+ * A short reminder sent with each question. Models follow the latest user turn
+ * most closely, so the user's own rules are repeated there as well as in the
+ * system prompt; otherwise strong built-in format rules still win.
+ */
+function userInstructionsReminder(combined = '') {
+    let { instructions } = splitUserContext(combined);
+    if (!instructions) return '';
+    if (instructions.length > MAX_CHARS) instructions = instructions.slice(0, MAX_CHARS) + '\n[truncated]';
+    return `\n\n(Answer the way my AI Context says, even where that differs from your usual format:\n${instructions})`;
+}
+
+module.exports = { splitUserContext, userInstructionsBlock, userInstructionsReminder };
