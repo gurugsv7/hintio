@@ -1,5 +1,6 @@
+import type { Plan } from './holiday';
 export interface PendingLicense {
-    plan: 'monthly' | 'yearly';
+    plan: Plan;
     reference: string;
 }
 
@@ -17,7 +18,7 @@ export function readPendingLicense(persistent: StorageAccess, legacy?: StorageAc
                 typeof saved === 'object' &&
                 'plan' in saved &&
                 'reference' in saved &&
-                (saved.plan === 'monthly' || saved.plan === 'yearly') &&
+                (saved.plan === 'monthly' || saved.plan === 'yearly' || saved.plan === 'holiday') &&
                 typeof saved.reference === 'string'
             ) {
                 return { plan: saved.plan, reference: saved.reference };
@@ -49,7 +50,7 @@ export function forgetPendingLicense(persistent: StorageAccess, legacy?: Storage
     }
 }
 
-export function pendingPaymentReference(plan: 'monthly' | 'yearly', persistent: StorageAccess, legacy?: StorageAccess): string | undefined {
+export function pendingPaymentReference(plan: Plan, persistent: StorageAccess, legacy?: StorageAccess): string | undefined {
     const pending = readPendingLicense(persistent, legacy);
     return pending?.plan === plan && /^pay_[A-Za-z0-9]{1,56}$/.test(pending.reference) ? pending.reference : undefined;
 }

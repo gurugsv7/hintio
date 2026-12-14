@@ -3,7 +3,7 @@ export const analyticsCatalog = {
         page_viewed: ['/', '/workflows', '/shortcuts', '/get-started', '/download', '/access', '/pricing', '/privacy', '/terms', '/contact'],
         download_clicked: ['production', 'preview'],
         trial_clicked: ['free_trial'],
-        upgrade_clicked: ['monthly', 'yearly'],
+        upgrade_clicked: ['monthly', 'yearly', 'holiday'],
     },
     desktop: {
         session_started: ['speaker_only', 'mic_only', 'both', 'none'],

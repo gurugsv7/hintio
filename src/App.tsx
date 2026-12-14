@@ -1,3 +1,4 @@
+import type { Plan } from './lib/holiday';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -49,7 +50,7 @@ export default function App() {
     const supabaseFunctionsBaseUrl = import.meta.env.VITE_SUPABASE_URL || defaultSupabaseUrl;
     const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
     type DownloadIntent = 'download' | 'download_preview';
-    type AuthIntent = DownloadIntent | 'upgrade_monthly' | 'upgrade_yearly' | 'recover_monthly' | 'recover_yearly';
+    type AuthIntent = DownloadIntent | `upgrade_${Plan}` | `recover_${Plan}`;
     const AUTH_INTENT_STORAGE_KEY = 'hintio_auth_intent';
     const checkoutInFlightRef = useRef(false);
     const checkoutScriptLoaderRef = useRef<(() => Promise<boolean>) | null>(null);
@@ -66,7 +67,7 @@ export default function App() {
     const [isCheckoutLoading, setIsCheckoutLoading] = useState(false);
     const [isPaidLicenseModalOpen, setIsPaidLicenseModalOpen] = useState(false);
     const [paidLicenseKey, setPaidLicenseKey] = useState('');
-    const [paidLicensePlan, setPaidLicensePlan] = useState<'monthly' | 'yearly'>('monthly');
+    const [paidLicensePlan, setPaidLicensePlan] = useState<Plan>('monthly');
     const [isPaidLicenseCopied, setIsPaidLicenseCopied] = useState(false);
     const [pendingLicense, setPendingLicense] = useState<PendingLicense | null>(() => {
         try {
@@ -201,7 +202,7 @@ export default function App() {
         setInstallGuide({ version: release.version, windowsDownloadUrl: url, checksumUrl: release.checksumUrl });
     };
 
-    const fetchPaidLicenseKey = async (plan: 'monthly' | 'yearly', signal: AbortSignal) => {
+    const fetchPaidLicenseKey = async (plan: Plan, signal: AbortSignal) => {
         const client = supabase;
         if (!client) throw new Error('Supabase is not configured');
         return recoverLicenseKeyAutomatically(
@@ -217,7 +218,7 @@ export default function App() {
     };
 
     const issuePaidLicenseKey = async (
-        plan: 'monthly' | 'yearly',
+        plan: Plan,
         paymentResponse?: {
             razorpay_payment_id?: string;
             razorpay_order_id?: string;
@@ -258,7 +259,7 @@ export default function App() {
 
     // A paid customer can keep using the page while the existing issuer/webhook finishes.
     // Retry only reads the authenticated license endpoint; it never creates another payment.
-    const deliverPaidLicense = async (plan: 'monthly' | 'yearly', paymentResponse?: Parameters<typeof issuePaidLicenseKey>[1]) => {
+    const deliverPaidLicense = async (plan: Plan, paymentResponse?: Parameters<typeof issuePaidLicenseKey>[1]) => {
         if (licenseRecoveryInFlightRef.current) {
             setIsPendingLicenseOpen(true);
             return;
@@ -324,9 +325,9 @@ export default function App() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    const handleRecoverLicense = async (plan: 'monthly' | 'yearly', resumeSignal?: AbortSignal) => {
+    const handleRecoverLicense = async (plan: Plan, resumeSignal?: AbortSignal) => {
         setAuthError(null);
-        setAuthIntent(plan === 'monthly' ? 'recover_monthly' : 'recover_yearly');
+        setAuthIntent(`recover_${plan}`);
         try {
             if (!supabase) throw new Error('Key recovery is temporarily unavailable. Contact support; do not pay again.');
             const { data, error } = await withDeadline(signal => abortable(supabase.auth.getSession(), signal), REQUEST_TIMEOUT_MS, resumeSignal);
@@ -347,7 +348,7 @@ export default function App() {
         }
     };
 
-    const startRazorpayCheckout = async (plan: 'monthly' | 'yearly') => {
+    const startRazorpayCheckout = async (plan: Plan) => {
         if (pendingLicense) {
             await handleRecoverLicense(pendingLicense.plan);
             return;
@@ -375,7 +376,7 @@ export default function App() {
 
                 if (!sessionData.session) {
                     debugLog('startRazorpayCheckout no session, opening auth modal', { plan });
-                    setAuthIntent(plan === 'monthly' ? 'upgrade_monthly' : 'upgrade_yearly');
+                    setAuthIntent(`upgrade_${plan}`);
                     setIsAuthModalOpen(true);
                     return;
                 }
@@ -679,7 +680,7 @@ export default function App() {
                 hasAuthCallbackMarkers,
             });
 
-            const validIntents = ['download', 'download_preview', 'upgrade_monthly', 'upgrade_yearly', 'recover_monthly', 'recover_yearly'];
+            const validIntents = ['download', 'download_preview', 'upgrade_monthly', 'upgrade_yearly', 'upgrade_holiday', 'recover_monthly', 'recover_yearly', 'recover_holiday'];
             const intent =
                 intentParam && validIntents.includes(intentParam)
                     ? (intentParam as AuthIntent)
@@ -708,15 +709,20 @@ export default function App() {
                 debugLog('continueIntent entered', { activeIntent });
                 clearIntentMarkers();
 
-                if (activeIntent === 'recover_monthly' || activeIntent === 'recover_yearly') {
+                if (activeIntent.startsWith('recover_')) {
                     setIsAuthModalOpen(false);
-                    await deliverPaidLicense(activeIntent === 'recover_yearly' ? 'yearly' : 'monthly');
+                    await deliverPaidLicense(activeIntent.slice('recover_'.length) as Plan);
                     return;
                 }
 
                 if (activeIntent === 'upgrade_monthly') {
                     debugLog('continueIntent -> upgrade_monthly');
                     await startRazorpayCheckout('monthly');
+                    return;
+                }
+
+                if (activeIntent === 'upgrade_holiday') {
+                    await startRazorpayCheckout('holiday');
                     return;
                 }
 
@@ -915,11 +921,11 @@ export default function App() {
         setIsMacModalOpen(true);
     };
 
-    const handleUpgradeClick = async (plan: 'monthly' | 'yearly') => {
+    const handleUpgradeClick = async (plan: Plan) => {
         trackWebEvent('upgrade_clicked', plan);
         setAuthError(null);
         debugLog('handleUpgradeClick called', { plan });
-        setAuthIntent(plan === 'monthly' ? 'upgrade_monthly' : 'upgrade_yearly');
+        setAuthIntent(`upgrade_${plan}`);
         await startRazorpayCheckout(plan);
     };
 

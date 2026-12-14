@@ -59,6 +59,7 @@ export const valueLabels: Record<string, string> = {
     free_trial: 'Free trial',
     monthly: 'Monthly plan',
     yearly: 'Yearly plan',
+    holiday: 'Holiday offer',
     speaker_only: 'Speaker only',
     mic_only: 'Microphone only',
     both: 'Speaker and microphone',

@@ -12,11 +12,13 @@ const source = fs.readFileSync(new URL('../src/marketing/PricingPage.tsx', impor
 const compiled = ts.transpileModule(source, {
     compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
+const HolidayOffer = () => null;
 const scope = {
     exports: {} as Record<string, any>,
     require: (name: string) => {
         if (name.endsWith('.css')) return {};
         if (name === '../lib/productAnalytics') return { trackWebEvent: () => {} };
+        if (name === './Holiday') return { HolidayOffer };
         if (name.includes('BillingManager')) return { default: () => null };
         if (name.includes('productionRelease'))
             return {
@@ -63,6 +65,13 @@ function fixture(loading = false, trials = true) {
         },
     };
 }
+test('the holiday offer buys and recovers the holiday plan', () => {
+    const f = fixture();
+    const offer = f.nodes.find(n => (n.type as unknown) === HolidayOffer)!.props as unknown as { onBuy: () => void; onRecover: () => void };
+    offer.onBuy();
+    offer.onRecover();
+    assert.deepEqual(f.calls, ['buy:holiday', 'recover:holiday']);
+});
 test('free trial action claims trial without opening paid checkout', () => {
     const f = fixture();
     f.button('Try Hintio free').props.onClick!();

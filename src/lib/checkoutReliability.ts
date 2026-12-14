@@ -1,3 +1,4 @@
+import type { Plan } from './holiday';
 export const REQUEST_TIMEOUT_MS = 8_000;
 // License reconciliation can require several provider reads; keep the UI nonblocking while allowing network margin.
 export const LICENSE_LOOKUP_TIMEOUT_MS = 30_000;
@@ -138,8 +139,8 @@ function recoveryDelay(milliseconds: number, signal: AbortSignal): Promise<void>
 // Read only: keep looking for the paid key until it exists or the page unmounts.
 // Bound each request, back off on slow webhooks/offline connections, and never initiate payment.
 export async function recoverLicenseKeyAutomatically(
-    plan: 'monthly' | 'yearly',
-    invoke: (plan: 'monthly' | 'yearly', signal: AbortSignal) => PromiseLike<LicenseResponse>,
+    plan: Plan,
+    invoke: (plan: Plan, signal: AbortSignal) => PromiseLike<LicenseResponse>,
     signal: AbortSignal
 ): Promise<string> {
     let attempt = 0;
@@ -157,8 +158,8 @@ export async function recoverLicenseKeyAutomatically(
     throw new Error('Recovery stopped');
 }
 export async function recoverLicenseKey(
-    plan: 'monthly' | 'yearly',
-    invoke: (plan: 'monthly' | 'yearly', signal: AbortSignal) => PromiseLike<LicenseResponse>,
+    plan: Plan,
+    invoke: (plan: Plan, signal: AbortSignal) => PromiseLike<LicenseResponse>,
     options: { timeoutMs?: number; intervalMs?: number; attempts?: number } = {}
 ): Promise<string> {
     return withDeadline(async signal => {

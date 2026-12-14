@@ -4,6 +4,11 @@ export const TERMS = {
     currency: 'INR',
     monthlyAmount: 204900,
     yearlyAmount: 1400000,
+    // Holiday offer: buy 1 month, get 1 free. Keep in step with src/lib/holiday.ts.
+    holidayAmount: 204900,
+    holidayDays: 60,
+    holidayEnds: '2027-01-05T23:59:59+05:30',
+    holidayRenewal: 'One prepaid payment for 60 days. No automatic renewal.',
     monthlyRenewal: 'Renews monthly until cancelled; up to 120 billing cycles.',
     yearlyRenewal: 'One prepaid payment for 365 days. No automatic renewal. Renew manually.',
     cancellation: 'Cancel monthly renewal at the end of the current paid billing cycle. Paid access remains until its expiry.',
@@ -110,7 +115,7 @@ export function createBillingService({ admin, env, fetcher = fetch, now = Date.n
         const notes = subscription?.notes || order?.notes || {};
         const plan = notes.plan_type;
         if (notes.source !== 'hintio_website') throw new BillingError('This payment is not a Hintio website purchase.', 422);
-        if (!uuid.test(notes.user_id || '') || !['monthly', 'yearly'].includes(plan))
+        if (!uuid.test(notes.user_id || '') || !['monthly', 'yearly', 'holiday'].includes(plan))
             throw new BillingError('Purchase ownership or plan needs support review.', 409);
         if (expectedUser && notes.user_id !== expectedUser) throw new BillingError('This purchase belongs to another account.', 403);
         if (claim?.plan && plan !== claim.plan) throw new BillingError('Payment plan mismatch');
@@ -126,7 +131,7 @@ export function createBillingService({ admin, env, fetcher = fetch, now = Date.n
         if (invoice && (invoice.amount !== payment.amount || invoice.amount_paid !== payment.amount || invoice.currency !== payment.currency))
             throw new BillingError('Invoice amount or currency mismatch', 409);
         if (order && order.currency !== payment.currency) throw new BillingError('Order currency mismatch');
-        const expected = plan === 'monthly' ? TERMS.monthlyAmount : TERMS.yearlyAmount;
+        const expected = plan === 'monthly' ? TERMS.monthlyAmount : plan === 'holiday' ? TERMS.holidayAmount : TERMS.yearlyAmount;
         if (
             !Number.isSafeInteger(payment.amount) ||
             (payment.amount !== expected && !(order && notes.terms_version !== TERMS.version && payment.amount > 0)) ||
@@ -136,7 +141,7 @@ export function createBillingService({ admin, env, fetcher = fetch, now = Date.n
             throw new BillingError('Payment amount requires support review.', 409);
         const paidAt = Number(invoice?.paid_at || payment.created_at);
         let start = paidAt,
-            end = start + 365 * 86400;
+            end = start + (plan === 'holiday' ? TERMS.holidayDays : 365) * 86400;
         if (subscription) {
             // A captured renewal can pay for a future period; subscription.current_* is mutable.
             // Only this payment's verified paid invoice defines the purchased access period.
@@ -255,7 +260,9 @@ export function createBillingService({ admin, env, fetcher = fetch, now = Date.n
             if (req.method !== 'POST') return json(req, { error: 'Method not allowed' }, 405);
             const owner = await user(req),
                 { plan } = await readJson(req);
-            if (!['monthly', 'yearly'].includes(plan)) throw new BillingError('Invalid plan');
+            if (!['monthly', 'yearly', 'holiday'].includes(plan)) throw new BillingError('Invalid plan');
+            // Only new checkouts close with the offer; payments already started are still fulfilled.
+            if (plan === 'holiday' && now() > Date.parse(TERMS.holidayEnds)) throw new BillingError('The holiday offer has ended.', 410);
             if (plan === 'monthly') {
                 const existing = await ownedLicenses(owner.id);
                 if (
@@ -296,13 +303,15 @@ export function createBillingService({ admin, env, fetcher = fetch, now = Date.n
                     terms: TERMS,
                 });
             }
+            const holiday = plan === 'holiday';
+            const amount = holiday ? TERMS.holidayAmount : TERMS.yearlyAmount;
             const order = await api('orders', 'POST', {
-                amount: TERMS.yearlyAmount,
+                amount,
                 currency: 'INR',
-                receipt: 'hintio_yearly_' + crypto.randomUUID().slice(0, 16),
+                receipt: 'hintio_' + plan + '_' + crypto.randomUUID().slice(0, 16),
                 notes,
             });
-            if (!order.id || order.amount !== TERMS.yearlyAmount || order.currency !== 'INR')
+            if (!order.id || order.amount !== amount || order.currency !== 'INR')
                 throw new BillingError('Could not verify checkout amount', 502);
             return json(req, {
                 mode: 'order',
@@ -311,7 +320,7 @@ export function createBillingService({ admin, env, fetcher = fetch, now = Date.n
                 amount: order.amount,
                 currency: order.currency,
                 name: 'Hintio',
-                description: 'Hintio Yearly — 365 days, no auto-renewal',
+                description: holiday ? 'Hintio Holiday offer — 60 days for one month price' : 'Hintio Yearly — 365 days, no auto-renewal',
                 prefill: { email: owner.email },
                 terms: TERMS,
             });
@@ -334,7 +343,7 @@ export function createBillingService({ admin, env, fetcher = fetch, now = Date.n
             if (req.method !== 'POST') return json(req, { error: 'Method not allowed' }, 405);
             const owner = await user(req),
                 body = await readJson(req);
-            if (body.plan && !['monthly', 'yearly'].includes(body.plan)) throw new BillingError('Invalid plan');
+            if (body.plan && !['monthly', 'yearly', 'holiday'].includes(body.plan)) throw new BillingError('Invalid plan');
             if (body.paymentId) await fulfill(body.paymentId, owner.id, { plan: body.plan });
             const rows = await ownedLicenses(owner.id);
             for (const row of rows.filter((x: Entity) => !body.plan || x.plan === body.plan).slice(0, 3)) {

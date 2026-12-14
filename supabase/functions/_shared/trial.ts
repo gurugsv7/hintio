@@ -23,8 +23,8 @@ export async function keyedHash(secret: string, value: string) {
         .map(v => v.toString(16).padStart(2, '0'))
         .join('');
 }
-// Free trials switched off by the owner on 2026-12-14. Existing trial keys keep working; set true to reopen claims.
-export const FREE_TRIALS_ENABLED = false;
+// Reopened for the 2026 holidays: three sessions of 10 minutes.
+export const FREE_TRIALS_ENABLED = true;
 
 export function createTrialService({ admin, env, trialsEnabled = FREE_TRIALS_ENABLED }: Dependencies) {
     return async (req: Request) => {
@@ -115,10 +115,12 @@ export function createTrialService({ admin, env, trialsEnabled = FREE_TRIALS_ENA
             }
             const result = await admin.rpc('claim_trial_access', { p_user_id: u.id, p_ip_hash: ipHash, p_device_hash: deviceHash });
             if (result.error) {
+                if (result.error.message?.includes('TRIAL_ENDED'))
+                    return reply({ error: 'This account\'s earlier trial has ended. Choose a plan on the Pricing page.', code: 'TRIAL_ENDED' }, 409);
                 if (result.error.message?.includes('TRIAL_NETWORK_OR_DEVICE_USED'))
                     return reply(
                         {
-                            error: 'A free trial has already been used on this network or browser. Sign in to the original account to recover its key, or contact support if you share a network.',
+                            error: 'A free trial has already been used on this browser, or too many were started on this network. Sign in to the original account to recover its key, or contact support.',
                             code: 'TRIAL_ALREADY_USED',
                         },
                         409

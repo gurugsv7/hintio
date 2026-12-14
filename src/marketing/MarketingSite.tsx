@@ -1,3 +1,4 @@
+import type { Plan } from '../lib/holiday';
 import { useEffect, useRef, useState, type ReactNode, type MouseEvent } from 'react';
 import {
     ArrowUpRight,
@@ -27,6 +28,8 @@ import {
 } from 'lucide-react';
 import { shortcuts, profiles, platformKeys, type ShortcutGroup } from './shortcutData';
 import './marketing.css';
+import { HolidayBanner, Lights, SantaHat, Snow } from './Holiday';
+import { holidayActive } from '../lib/holiday';
 import PricingPage from './PricingPage';
 import DownloadPage from './DownloadPage';
 import SendToLaptop from './SendToLaptop';
@@ -49,8 +52,8 @@ import {
 interface Props {
     onDownload: () => void;
     onPreviewDownload: () => void;
-    onUpgrade: (plan: 'monthly' | 'yearly') => void;
-    onRecover: (plan: 'monthly' | 'yearly') => void;
+    onUpgrade: (plan: Plan) => void;
+    onRecover: (plan: Plan) => void;
     onMacDownload: () => void;
     onInstallerDownload: () => void;
     checkoutLoading: boolean;
@@ -79,6 +82,7 @@ function currentPage(): Page {
 export function Brand() {
     return (
         <span className="hi-brand">
+            {holidayActive() && <SantaHat />}
             Hintio
             <img className="hi-brand-icon" src="/favicon.svg" width={35} height={35} alt="" />
         </span>
@@ -284,7 +288,8 @@ function FAQ({ items }: { items?: [string, string][] }) {
         ],
         [
             'When does my access expire?',
-            (productionRelease.freeTrialsEnabled ? 'The free trial has three sessions of up to 15 minutes each and expires after 30 days. ' : '') +
+            (productionRelease.freeTrialsEnabled ? 'The free trial has three sessions of up to 10 minutes each and expires after 30 days. ' : '') +
+            (holidayActive() ? 'The holiday offer is one payment of ₹2,049 for 60 days, available until 5 January 2027, with no automatic renewal. ' : '') +
             'Monthly access renews until cancelled. Yearly access is prepaid for 365 days. Paid plans have no fixed session-count allowance; your key must remain active and unexpired.',
         ],
         [
@@ -453,7 +458,7 @@ function Home({ onDownload, go }: Pick<Props, 'onDownload'> & { go: (page: Page)
                     </h2>
                     <p>
                         {productionRelease.freeTrialsEnabled
-                            ? 'Try three sessions of up to 15 minutes each. Monthly and yearly plans add paid access to the same voice, screenshot and text features.'
+                            ? 'Try three sessions of up to 10 minutes each. Monthly and yearly plans add paid access to the same voice, screenshot and text features.'
                             : 'Monthly and yearly plans give you the same voice, screenshot and text features. Check that Hintio opens on your PC before you buy.'}
                     </p>
                     <div className="hero-actions">
@@ -782,7 +787,7 @@ function GetStarted({ onDownload, go }: Pick<Props, 'onDownload'> & { go: (page:
                         <h3>Hintio for Windows</h3>
                         <p>
                             Version {productionRelease.version}
-                            {productionRelease.freeTrialsEnabled ? ' · Try three free sessions, up to 15 minutes each.' : ' · Activate with a monthly or yearly key.'}
+                            {productionRelease.freeTrialsEnabled ? ' · Try three free sessions, up to 10 minutes each.' : ' · Activate with a monthly or yearly key.'}
                         </p>
                     </div>
                     <Button onClick={onDownload}>
@@ -851,7 +856,7 @@ function GetStarted({ onDownload, go }: Pick<Props, 'onDownload'> & { go: (page:
                             <CheckCircle2 size={17} /> Use the key from your account
                         </span>
                         <p className="small-copy">
-                            Trials allow three sessions of up to 15 minutes each. Paid keys remain usable through their verified paid expiry.
+                            Trials allow three sessions of up to 10 minutes each. Paid keys remain usable through their verified paid expiry.
                         </p>
                     </div>
                     <DesktopWindow label="Activate">
@@ -1026,9 +1031,9 @@ function Info({ type }: { type: 'privacy' | 'terms' }) {
                     </p>
                     <p>
                         Free trials use a random identifier saved in this browser and keyed hashes of your public IP and that identifier to limit
-                        repeat trials. We do not store the raw IP or a hardware fingerprint in the trial eligibility table. These bindings remain
-                        while the associated account is retained; browser/network changes can affect eligibility. People sharing a public IP may need
-                        support.
+                        repeat trials: one per account and browser, and five per public IP in 30 days. We do not store the raw IP or a hardware fingerprint in the trial eligibility table. These bindings remain
+                        while the associated account is retained; browser/network changes can affect eligibility. People on a very busy shared network
+                        may need support.
                     </p>
                     <p>
                         Review the selected audio source and screen controls before starting. Only capture conversations and content you have
@@ -1133,7 +1138,7 @@ function Info({ type }: { type: 'privacy' | 'terms' }) {
                     </p>
                     <h2>Your access key</h2>
                     <p>
-                        Keep your key private. Trial access includes three sessions of up to 15 minutes and expires after 30 days. Paid access lasts
+                        Keep your key private. Trial access includes three sessions of up to 10 minutes and expires after 30 days. Paid access lasts
                         through its verified expiry without a fixed session-count allowance. Separately issued custom keys can have different terms.
                     </p>
                     <h2>Monthly and yearly billing</h2>
@@ -1263,6 +1268,7 @@ export default function MarketingSite(props: Props) {
             <a className="skip-link" href="#main-content">
                 Skip to content
             </a>
+            <HolidayBanner onOpen={() => go('/pricing')} />
             <header className="hi-header">
                 <div className="wrap hi-nav">
                     <a href="/" aria-label="Hintio home" onClick={e => clickLink(e, '/')}>
@@ -1288,6 +1294,8 @@ export default function MarketingSite(props: Props) {
                     </button>
                 </div>
             </header>
+            {holidayActive() && <Lights />}
+            <Snow />
             <main id="main-content" ref={mainRef} tabIndex={-1}>
                 {page === '/' ? (
                     <Home onDownload={props.onDownload} go={go} />

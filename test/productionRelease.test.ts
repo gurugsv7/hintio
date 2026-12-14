@@ -185,11 +185,11 @@ for (const isNew of [true, false])
         assert.equal(state.modal, true);
         assert.equal(state.auth, false);
     });
-test('production and preserved Store candidate remain separate with free trials switched off', () => {
+test('production and preserved Store candidate remain separate with free trials open', () => {
     assert.equal(productionRelease.version, '1.0.14');
     assert.match(productionRelease.checksumUrl, /\/download\/v1\.0\.14\/SHA256SUMS\.txt$/);
     assert.equal(productionRelease.storeCandidateVersion, '1.0.6');
-    assert.equal(productionRelease.freeTrialsEnabled, false);
+    assert.equal(productionRelease.freeTrialsEnabled, true);
 });
 
 test('with trials switched off, download buttons go straight to the installer without sign-in or a trial claim', async () => {

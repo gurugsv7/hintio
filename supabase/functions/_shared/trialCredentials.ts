@@ -6,7 +6,7 @@ export class TrialCredentialError extends Error {
         super('Free trial service is being configured. Please retry later; no trial session was used.');
     }
 }
-const SESSION_MS = 15 * 60 * 1000;
+const SESSION_MS = 10 * 60 * 1000;
 const START_BUFFER_MS = 60 * 1000;
 const MAX_CREDENTIAL_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 function singleKey(value: string | undefined): string {

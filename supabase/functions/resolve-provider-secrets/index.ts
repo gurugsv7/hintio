@@ -26,7 +26,7 @@ function productionPaid(row) {
     const m = row?.metadata || {};
     return (
         PUBLIC_DESKTOP_VERSION === '1.0.4' &&
-        ['paid_monthly', 'paid_yearly'].includes(m.plan_type) &&
+        ['paid_monthly', 'paid_yearly', 'paid_holiday'].includes(m.plan_type) &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(m.billing_license_id || '')
     );
 }
@@ -67,7 +67,7 @@ async function confirmedEligibility(client, row) {
         .select('id')
         .eq('id', row.metadata.billing_license_id)
         .eq('access_token_id', row.token_id)
-        .eq('plan', row.metadata.plan_type === 'paid_yearly' ? 'yearly' : 'monthly')
+        .eq('plan', String(row.metadata.plan_type).replace('paid_', ''))
         .eq('status', 'active')
         .gt('valid_until', new Date().toISOString())
         .maybeSingle();
@@ -200,7 +200,7 @@ Deno.serve(async req => {
         // UI convenience only: raw vendor credentials are NOT revocable/quotable by this UI timer.
         const metadata = {
             plan_type: row.metadata.plan_type,
-            sessionTimeoutMs: Math.max(1, Math.min(productionTrial(row) ? 15 * 60 * 1000 : 2147483647, Math.floor(remaining))),
+            sessionTimeoutMs: Math.max(1, Math.min(productionTrial(row) ? 10 * 60 * 1000 : 2147483647, Math.floor(remaining))),
             paidAccessExpiresAt: productionTrial(row) ? null : row.expires_at,
         };
         return reply({

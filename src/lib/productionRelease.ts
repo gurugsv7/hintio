@@ -6,6 +6,6 @@ export const productionRelease = Object.freeze({
     windowsDownloadUrl: `${releaseAssets}/Hintio-1.0.14.Setup.exe`,
     checksumUrl: `${releaseAssets}/SHA256SUMS.txt`,
     storeCandidateVersion: '1.0.6',
-    // Free trials switched off by the owner on 2026-12-14. Existing trial keys keep working.
-    freeTrialsEnabled: false,
+    // Reopened for the 2026 holidays: three sessions of 10 minutes.
+    freeTrialsEnabled: true,
 });

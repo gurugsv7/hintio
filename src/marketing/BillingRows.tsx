@@ -34,7 +34,7 @@ export function BillingRows({
                 purchases.map(p => (
                     <article key={p.id}>
                         <div>
-                            <h3>{p.plan === 'yearly' ? 'Yearly prepaid access' : 'Monthly access'}</h3>
+                            <h3>{p.plan === 'yearly' ? 'Yearly prepaid access' : p.plan === 'holiday' ? 'Holiday offer, 60 days' : 'Monthly access'}</h3>
                             <p>
                                 {p.needsReview
                                     ? 'Payment proof needs review'
@@ -50,7 +50,7 @@ export function BillingRows({
                                       ? 'Renewal stopped. Any remaining paid access is retained.'
                                       : p.autoRenew
                                         ? 'Monthly renewal is enabled.'
-                                        : p.plan === 'yearly'
+                                        : p.plan === 'yearly' || p.plan === 'holiday'
                                           ? 'No automatic renewal. Renew manually when you need more time.'
                                           : 'No active automatic renewal.'}
                             </p>

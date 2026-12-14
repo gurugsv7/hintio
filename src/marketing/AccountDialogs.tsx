@@ -1,3 +1,4 @@
+import type { Plan } from '../lib/holiday';
 import { useId, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowRight, ArrowUpRight, Check, Copy, Download, Loader2, X } from 'lucide-react';
@@ -116,11 +117,11 @@ export function AuthGateModal({
     onSignIn: () => void;
     isSigningIn: boolean;
     error: string | null;
-    intent?: 'download' | 'download_preview' | 'upgrade_monthly' | 'upgrade_yearly' | 'recover_monthly' | 'recover_yearly';
+    intent?: 'download' | 'download_preview' | `upgrade_${Plan}` | `recover_${Plan}`;
 }) {
     const buying = intent !== 'download' && intent !== 'download_preview';
-    const recovering = intent === 'recover_monthly' || intent === 'recover_yearly';
-    const plan = intent === 'upgrade_yearly' || intent === 'recover_yearly' ? 'Yearly Pro' : 'Monthly Pro';
+    const recovering = Boolean(intent?.startsWith('recover_'));
+    const plan = intent?.endsWith('_holiday') ? 'Holiday offer' : intent?.endsWith('_yearly') ? 'Yearly Pro' : 'Monthly Pro';
     return (
         <DialogFrame
             open={isOpen}
@@ -217,7 +218,7 @@ export function TrialKeyModal({
             label="TRIAL ACCESS"
             tone="key"
             title="Your free trial key is ready."
-            description="Three sessions, up to 15 minutes each. Save your key before continuing."
+            description="Three sessions, up to 10 minutes each. Save your key before continuing."
             footer={
                 <>
                     <span>Keep your access key private.</span>
@@ -249,7 +250,7 @@ export function PaidLicenseModal({
     onClose,
 }: {
     isOpen: boolean;
-    plan: 'monthly' | 'yearly';
+    plan: Plan;
     licenseKey: string;
     isCopied: boolean;
     onCopy: () => void;
@@ -269,11 +270,11 @@ export function PaidLicenseModal({
                     <span className="payment-confirmed">
                         <Check size={14} /> Payment received
                     </span>
-                    <span>{plan === 'monthly' ? 'Monthly Pro' : 'Yearly Pro'}</span>
+                    <span>{plan === 'monthly' ? 'Monthly Pro' : plan === 'yearly' ? 'Yearly Pro' : 'Holiday offer'}</span>
                 </>
             }
         >
-            <AccessKey value={licenseKey} isCopied={isCopied} onCopy={onCopy} label={plan === 'monthly' ? 'MONTHLY PRO KEY' : 'YEARLY PRO KEY'} />
+            <AccessKey value={licenseKey} isCopied={isCopied} onCopy={onCopy} label={plan === 'monthly' ? 'MONTHLY PRO KEY' : plan === 'yearly' ? 'YEARLY PRO KEY' : 'HOLIDAY PASS KEY'} />
             <div className="key-next-step">
                 <span>01</span>
                 <p>

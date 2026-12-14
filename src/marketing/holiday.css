@@ -1,0 +1,160 @@
+.hi-brand {
+    position: relative;
+}
+.santa-hat {
+    position: absolute;
+    width: 25px;
+    height: 21px;
+    top: -12px;
+    left: -10px;
+    transform: rotate(-22deg);
+    pointer-events: none;
+}
+
+.holiday-banner {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    padding: 9px 16px;
+    border: 0;
+    background: #9d1b2e;
+    color: #fff;
+    font: inherit;
+    font-size: 14px;
+    line-height: 1.35;
+    text-align: center;
+    cursor: pointer;
+}
+.holiday-banner svg {
+    flex: none;
+}
+
+.holiday-lights {
+    display: flex;
+    justify-content: space-between;
+    height: 14px;
+    overflow: hidden;
+    padding: 0 6px;
+    border-top: 2px solid #2c5b45;
+    pointer-events: none;
+}
+.holiday-lights i {
+    flex: none;
+    width: 7px;
+    height: 10px;
+    margin: 0 5px;
+    border-radius: 0 0 50% 50%;
+    background: #ffd23f;
+}
+.holiday-lights i:nth-child(4n + 1) {
+    background: #e5383b;
+}
+.holiday-lights i:nth-child(4n + 2) {
+    background: #2fbf71;
+}
+.holiday-lights i:nth-child(4n + 3) {
+    background: #4895ef;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .holiday-lights i {
+        animation: holiday-twinkle 2.4s ease-in-out infinite alternate;
+    }
+    .holiday-lights i:nth-child(2n) {
+        animation-delay: -1.2s;
+    }
+}
+@keyframes holiday-twinkle {
+    to {
+        opacity: 0.35;
+    }
+}
+
+.holiday-snow {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 30;
+}
+.holiday-snow-toggle {
+    position: fixed;
+    left: 12px;
+    bottom: 12px;
+    z-index: 31;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 6px 12px;
+    border: 1px solid #c9d4e6;
+    border-radius: 999px;
+    background: #fff;
+    color: #101625;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.holiday-offer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    margin: 0 0 28px;
+    padding: 28px;
+    border-radius: 22px;
+    background: linear-gradient(135deg, #9d1b2e, #5e0f1d);
+    color: #fff;
+    text-align: left;
+}
+.holiday-offer h2 {
+    margin: 10px 0 6px;
+    color: #fff;
+    font-size: clamp(26px, 4vw, 38px);
+    line-height: 1.15;
+}
+.holiday-offer p {
+    margin: 0;
+    color: #ffe3e7;
+}
+.holiday-offer-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+.holiday-offer-actions {
+    display: grid;
+    gap: 10px;
+    justify-items: stretch;
+    min-width: 230px;
+}
+.holiday-offer-price {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+}
+.holiday-offer-price strong {
+    font-size: 34px;
+}
+.holiday-offer-price s {
+    color: #ffc2ca;
+}
+.holiday-offer .plan-recover {
+    margin: 0;
+    color: #fff;
+}
+@media (max-width: 600px) {
+    .holiday-offer {
+        padding: 20px;
+    }
+    .holiday-offer-actions {
+        width: 100%;
+    }
+}

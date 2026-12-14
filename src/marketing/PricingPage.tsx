@@ -1,12 +1,14 @@
+import type { Plan } from '../lib/holiday';
 import { ArrowUpRight, Check, Mic, Monitor, Layers } from 'lucide-react';
 import { productionRelease } from '../lib/productionRelease';
 import BillingManager from './BillingManager';
+import { HolidayOffer } from './Holiday';
 import './pricing.css';
 
 export interface PricingPageProps {
     onDownload: () => void;
-    onUpgrade: (plan: 'monthly' | 'yearly') => void;
-    onRecover: (plan: 'monthly' | 'yearly') => void;
+    onUpgrade: (plan: Plan) => void;
+    onRecover: (plan: Plan) => void;
     onMacDownload: () => void;
     onInstallerDownload: () => void;
     checkoutLoading: boolean;
@@ -44,6 +46,7 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
                     </h1>
                     <p>Get a key for the Windows app. Every plan includes voice, screenshot and typed-question assistance.</p>
                 </header>
+                <HolidayOffer busy={checkoutLoading} onBuy={() => onUpgrade('holiday')} onRecover={() => onRecover('holiday')} />
                 <div className={trials ? 'pricing-stage' : 'pricing-stage pricing-stage-paid-only'} aria-label="Choose your Hintio plan">
                     {trials && (
                     <article className="plan-panel plan-trial" aria-labelledby="trial-title">
@@ -67,7 +70,7 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
                         <p className="plan-signin">Google sign-in · No payment card</p>
                         <ul className="plan-features">
                             <li>
-                                <Check />3 sessions, up to 15 minutes each
+                                <Check />3 sessions, up to 10 minutes each
                             </li>
                             <li>
                                 <Check />
@@ -79,7 +82,7 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
                             </li>
                         </ul>
                         <p className="plan-footnote">
-                            Google sign-in required. Trial access expires after 30 days. One trial per account, public IP and browser identifier.
+                            Google sign-in required. Trial access expires after 30 days. One trial per account and browser, with a limit per shared network.
                         </p>
                     </article>
                     )}
@@ -245,7 +248,7 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
                         <p>
                             Paid access has no fixed number of sessions or fixed active-session duration. Service-protection limits, provider
                             availability and network conditions still apply.
-                            {trials && ' Each free trial session lasts up to 15 minutes, with three sessions in total.'}
+                            {trials && ' Each free trial session lasts up to 10 minutes, with three sessions in total.'}
                         </p>
                     </details>
                     <details>
