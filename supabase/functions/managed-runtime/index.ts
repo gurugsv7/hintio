@@ -100,8 +100,9 @@ function serviceClient() {
         auth: { persistSession: false, autoRefreshToken: false },
     });
 }
+const envSpeechKey = () => (Deno.env.get('HINTIO_MANAGED_GROQ_API_KEY') || Deno.env.get('GROQ_API_KEY') || '').trim();
 async function speechKey(client: ReturnType<typeof serviceClient>, row?: Record<string, unknown>) {
-    const env = (Deno.env.get('HINTIO_MANAGED_GROQ_API_KEY') || Deno.env.get('GROQ_API_KEY') || '').trim();
+    const env = envSpeechKey();
     if (env) return env;
     // Legacy company-issued managed configuration only; never borrow customer/BYOK keys.
     if (row?.provider_mode === 'managed' && row.groq_api_key) return String(row.groq_api_key);
@@ -201,27 +202,22 @@ Deno.serve(async (req: Request) => {
                 },
             });
         }
-        if (!(await limit('gateway-session-ip:' + (await hash(ip)), 300, 60))) return json({ error: 'Too many session requests' }, 429);
-        if (!/^HGW-[a-f0-9]{64}$/.test(credential)) return json({ error: 'Session required' }, 401);
-        const auth = await client.rpc('authorize_managed_runtime', { p_session_hash: await hash(credential) });
-        if (auth.error) throw new Error('access');
-        if (!auth.data) return json({ error: 'Session expired or access revoked. Start a new session.' }, 403);
-        const tokenId = String(auth.data);
-        if (p.operation === 'close') {
-            const closed = await client
-                .from('managed_runtime_sessions')
-                .update({ expires_at: new Date().toISOString() })
-                .eq('session_hash', await hash(credential))
-                .eq('token_id', tokenId);
-            if (closed.error) throw new Error('close');
-            return json({ success: true });
-        }
-        if (
-            !(await limit('gateway-total:' + tokenId, 180, 60)) ||
-            !(await client.rpc('enforce_managed_daily_limit', { p_token_id: tokenId })).data ||
-            !(await limit('gateway-' + p.operation + ':' + tokenId, p.operation === 'chat' ? 40 : 120, 60))
-        )
-            return json({ error: 'Session request limit reached. Try again shortly.' }, 429);
+        // Every in-session check runs in one database trip (see managed_runtime_gate): the database is in
+        // another region, and each separate call used to add 70-600 ms before the AI request.
+        const gate = await client.rpc('managed_runtime_gate', {
+            p_ip_hash: await hash(ip),
+            p_session_hash: /^HGW-[a-f0-9]{64}$/.test(credential) ? await hash(credential) : null,
+            p_operation: p.operation,
+            p_need_speech_key: p.operation === 'transcribe' && !envSpeechKey(),
+        });
+        if (gate.error) throw new Error('access');
+        const checked = gate.data as { status?: string; speech_key?: string | null } | null;
+        if (checked?.status === 'ip_limited') return json({ error: 'Too many session requests' }, 429);
+        if (checked?.status === 'no_session') return json({ error: 'Session required' }, 401);
+        if (checked?.status === 'expired') return json({ error: 'Session expired or access revoked. Start a new session.' }, 403);
+        if (checked?.status === 'closed') return json({ success: true });
+        if (checked?.status === 'limited') return json({ error: 'Session request limit reached. Try again shortly.' }, 429);
+        if (checked?.status !== 'ok') throw new Error('access');
         let upstream: Response;
         if (p.operation === 'chat') {
             if (!openai.length) throw new Error('configuration');
@@ -239,7 +235,7 @@ Deno.serve(async (req: Request) => {
                 return json({ error: 'Invalid language' }, 400);
             if (!['audio/wav', 'audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg', 'audio/webm;codecs=opus'].includes(p.mimeType))
                 return json({ error: 'Unsupported audio type' }, 400);
-            const key = await speechKey(client);
+            const key = envSpeechKey() || String(checked.speech_key || '');
             if (!key) throw new Error('configuration');
             // A plain loop: Uint8Array.from(string, mapFn) is about 30x slower on full-size audio.
             const binary = atob(p.audio);
