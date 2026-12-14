@@ -307,7 +307,7 @@ function deriveSessionLimitMs(providerSecrets = {}) {
 
     const maxInterviews = Number(providerSecrets.maxInterviews || 0);
     if (maxInterviews === 3) {
-        return 15 * 60 * 1000;
+        return 10 * 60 * 1000;
     }
 
     return null;

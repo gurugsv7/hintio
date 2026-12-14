@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.15 — 2026-12-14
+
+- Answers no longer show internal `===CODE_ISSUE===` markers while loading or in History.
+- "Exam Assistant" is now "Exam Prep": it explains the method and offers a practice question.
+- Free trial sessions are 10 minutes, matching the server.
+
 ## Paid access lifecycle — 2026-11-10
 
 - Deploy atomic captured-payment provisioning for licenses, hashed app tokens and provider metadata.

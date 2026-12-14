@@ -1,5 +1,9 @@
 # Hintio production release policy
 
+As of 14 December 2026, public production is 1.0.15, published on gurugsv7/hintio:
+https://github.com/gurugsv7/hintio/releases/download/v1.0.15/Hintio-1.0.15.Setup.exe
+The notes below about 1.0.14 are history. Installs on 1.0.14 update directly to it.
+
 As of 3 December 2026, public production is 1.0.14. Releases are published on gurugsv7/hintio, which 1.0.14 and later check for updates. GitHub Latest, website downloads, paid-key dialogs and pending-payment downloads must use:
 
 https://github.com/gurugsv7/hintio/releases/download/v1.0.14/Hintio-1.0.14.Setup.exe
