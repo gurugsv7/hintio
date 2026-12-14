@@ -150,6 +150,10 @@ module.exports = {
                       name: 'Hintio',
                       productName: 'Hintio',
                       shortcutName: 'Hintio',
+                      // A 1x1 transparent image: without it Squirrel shows its pale green spinner while installing.
+                      loadingGif: path.join(baseDir, 'packaging/windows/installer-loading.gif'),
+                      // Without it the Setup.exe file shows Squirrel's generic icon.
+                      setupIcon: path.join(baseDir, 'src/assets/logo.ico'),
                       ...(windowsSign ? { windowsSign } : {}),
                       createDesktopShortcut: true,
                       createStartMenuShortcut: true,
