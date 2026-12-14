@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.19 — 2026-12-14
+
+- Spoken questions are answered once, in full. Hintio now waits until the speaker has finished (about half a second after a complete sentence, longer after one that trails off) instead of answering each fragment, so you no longer see a half answer that is rewritten moments later.
+- Openings such as "So in your last project," are kept and joined to the rest of the question instead of being thrown away.
+- Fixed a bug that silently dropped the first part of a question when its transcription came back after a later part.
+- Exam Prep, meeting and other non-interview answers may be up to about twice as long before they are cut off, so detailed answers are no longer stopped mid-sentence.
+
 ## 1.0.18 — 2026-12-14
 
 - Instructions in AI Context now apply to every answer: spoken questions, typed questions and screenshots. Before, screenshot and spoken answers ignored requests such as "explain the code" or "draw a diagram for infra questions". Asked-for diagrams appear as a small text diagram, and requests for longer, paragraph-style answers are followed too.

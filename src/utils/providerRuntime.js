@@ -243,6 +243,25 @@ function isQuestionLikeTurn(normalizedText = '', stats = null) {
 // transcript is a genuinely new question.
 const TURN_CONTINUATION_WINDOW_MS = 12_000;
 
+// How long a spoken piece is held before it is answered (see holdSpokenTranscript).
+const SPOKEN_SETTLE_COMPLETE_MS = 500; // the piece ends a sentence: "…does it use it?"
+const SPOKEN_SETTLE_PARTIAL_MS = 1400; // it trails off: "Can you give me"
+const SPOKEN_TURN_MAX_HOLD_MS = 20_000; // never hold one question longer than this
+let heldSpokenText = '';
+let heldSpokenSince = 0;
+let heldSpokenTimer = null;
+
+function spokenSettleDelay(text = '') {
+    return /[.?!]["'”’)\]]*\s*$/.test(String(text).trim()) ? SPOKEN_SETTLE_COMPLETE_MS : SPOKEN_SETTLE_PARTIAL_MS;
+}
+
+function clearHeldSpokenTranscript() {
+    clearTimeout(heldSpokenTimer);
+    heldSpokenTimer = null;
+    heldSpokenText = '';
+    heldSpokenSince = 0;
+}
+
 /**
  * Fold a transcript into the interviewer's current turn.
  *
@@ -450,6 +469,7 @@ function startThreeUsageSessionTimeout() {
     trialSessionTimeoutHandle = setTimeout(async () => {
         isTrialSessionTimedOut = true;
         pendingInterviewerTranscript = '';
+        clearHeldSpokenTranscript();
         isGeminiResponseInFlight = false;
 
         try {
@@ -467,6 +487,7 @@ function startThreeUsageSessionTimeout() {
 
 // Conversation management functions
 function initializeNewSession(profile = null, customPrompt = null, language = '') {
+    clearHeldSpokenTranscript();
     currentSessionId = Date.now().toString();
     conversationHistory = [];
     screenAnalysisHistory = [];
@@ -845,7 +866,8 @@ async function sendToGemini(transcription, options = {}) {
             temperature: 1,
             // Reasoning tokens are drawn from this same budget, so it carries
             // headroom: too small and a thinking model returns nothing at all.
-            maxTokens: OUTPUT_BUDGET.live,
+            // Interview answers are spoken and short; other profiles (exam prep, meetings) may need detail.
+            maxTokens: isInterview ? OUTPUT_BUDGET.live : OUTPUT_BUDGET.detailed,
             live: true,
             timeoutMs: 12_000,
         });
@@ -1375,39 +1397,72 @@ function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}
                     sendToRenderer('update-status', 'User timedout');
                     return;
                 }
-
-                const gate = shouldDispatchInterviewerTurn(transcription);
-                if (!gate.accept) {
-                    console.log(`[TurnGate] Ignored transcript (${gate.reason}), ${String(transcription || '').length} chars`);
-                    sendToRenderer('update-status', 'Listening...');
-                    return;
-                }
-
-                const turn = absorbIntoCurrentTurn(transcription);
-
-                if (isGeminiResponseInFlight) {
-                    // A continuation supersedes the answer being written right now:
-                    // when it lands it must overwrite that window, not open a new one.
-                    pendingInterviewerTranscript = turn.text;
-                    pendingReplacesLast = turn.isContinuation;
-                    console.log(
-                        turn.isContinuation
-                            ? '[TurnGate] Interviewer still talking â€” will re-answer the full question in place'
-                            : '[TurnGate] Queued interviewer transcript while response is in-flight'
-                    );
-                    sendToRenderer('update-status', 'Listening...');
-                    return;
-                }
-
-                sendToRenderer('update-status', 'Processing...');
-                sendToGemini(turn.text, { replaceLast: turn.isContinuation });
+                holdSpokenTranscript(transcription);
             },
             managedSession ? (audio, lang) => gatewayTranscribe(managedSession, audio, 'audio/wav', lang) : null
         );
         sendToRenderer('update-status', 'Listening...');
-        console.log(`[Init] Groq Whisper STT started â€” ${describeLlmConfig()} will handle responses`);
+        console.log(`[Init] Groq Whisper STT started — ${describeLlmConfig()} will handle responses`);
         return { success: true };
     });
+
+    // Speech arrives in pieces whenever the speaker pauses. A piece is held
+    // until they have finished: briefly after a complete sentence, longer after
+    // one that trails off ("Can you give me"), and never while they are still
+    // talking or an earlier piece is still being transcribed. Answering each
+    // piece separately showed half answers and dropped openings such as
+    // "So in your last project," that are not questions on their own.
+    function holdSpokenTranscript(transcription) {
+        const piece = String(transcription || '').trim();
+        if (!piece) return;
+        heldSpokenText = heldSpokenText ? `${heldSpokenText} ${piece}`.replace(/\s+/g, ' ') : piece;
+        if (!heldSpokenSince) heldSpokenSince = Date.now();
+        sendToRenderer('update-status', 'Listening...');
+        clearTimeout(heldSpokenTimer);
+        heldSpokenTimer = setTimeout(releaseHeldTranscript, spokenSettleDelay(heldSpokenText));
+    }
+
+    function releaseHeldTranscript() {
+        heldSpokenTimer = null;
+        if (!heldSpokenText) return;
+        if (speechStt.isSpeechPending() && Date.now() - heldSpokenSince < SPOKEN_TURN_MAX_HOLD_MS) {
+            heldSpokenTimer = setTimeout(releaseHeldTranscript, 250);
+            return;
+        }
+        const transcription = heldSpokenText;
+        heldSpokenText = '';
+        heldSpokenSince = 0;
+        if (isTrialSessionTimedOut) return;
+        dispatchSpokenTurn(transcription);
+    }
+
+    function dispatchSpokenTurn(transcription) {
+        const gate = shouldDispatchInterviewerTurn(transcription);
+        if (!gate.accept) {
+            console.log(`[TurnGate] Ignored transcript (${gate.reason}), ${String(transcription || '').length} chars`);
+            sendToRenderer('update-status', 'Listening...');
+            return;
+        }
+
+        const turn = absorbIntoCurrentTurn(transcription);
+
+        if (isGeminiResponseInFlight) {
+            // A continuation supersedes the answer being written right now:
+            // when it lands it must overwrite that window, not open a new one.
+            pendingInterviewerTranscript = turn.text;
+            pendingReplacesLast = turn.isContinuation;
+            console.log(
+                turn.isContinuation
+                    ? '[TurnGate] Interviewer still talking — will re-answer the full question in place'
+                    : '[TurnGate] Queued interviewer transcript while response is in-flight'
+            );
+            sendToRenderer('update-status', 'Listening...');
+            return;
+        }
+
+        sendToRenderer('update-status', 'Processing...');
+        sendToGemini(turn.text, { replaceLast: turn.isContinuation });
+    }
 
     ipcMain.handle('send-audio-content', async (event, { data, mimeType }) => {
         if (isTrialSessionTimedOut) {
@@ -1585,6 +1640,7 @@ function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}
             clearTrialSessionTimeout();
             stopMacOSAudioCapture();
             clearRuntimeProviderSecrets();
+            clearHeldSpokenTranscript();
 
             if (speechStt.isSpeechSTTActive()) {
                 speechStt.stopSpeechSTT();

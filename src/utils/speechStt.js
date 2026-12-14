@@ -16,7 +16,8 @@ let hasSpeech = false;
 let speechStartedAt = 0;
 let speechChunkCount = 0;
 let nextTranscriptSeq = 0;
-let lastEmittedSeq = -1;
+let nextSeqToEmit = 0;
+let finishedTranscripts = new Map();
 
 // Dead wait between the interviewer going quiet and the audio leaving the
 // machine. Every millisecond here is pure added latency, so it is tuned as low
@@ -148,18 +149,25 @@ async function flushAndTranscribe() {
 
         const text = (await response.text()).trim();
 
-        if (seq < lastEmittedSeq) {
-            console.log(`[GroqSTT] Dropping stale transcript seq=${seq} (already emitted ${lastEmittedSeq})`);
-            return;
-        }
-        lastEmittedSeq = seq;
-
-        if (text && transcriptCallback) {
-            console.log(`[GroqSTT] Transcribed ${text.length} chars (seq=${seq})`);
-            transcriptCallback(text);
-        }
+        finishTranscript(seq, text, transcriptCallback);
     } catch (err) {
         console.error('[GroqSTT] Transcription error:', err.message);
+        finishTranscript(seq, '', transcriptCallback);
+    }
+}
+
+// Release finished transcripts strictly in order. A later piece that comes back
+// first waits for the earlier one instead of causing it to be thrown away.
+function finishTranscript(seq, text, transcriptCallback) {
+    finishedTranscripts.set(seq, { text, transcriptCallback });
+    while (finishedTranscripts.has(nextSeqToEmit)) {
+        const done = finishedTranscripts.get(nextSeqToEmit);
+        finishedTranscripts.delete(nextSeqToEmit);
+        if (done.text && done.transcriptCallback) {
+            console.log(`[GroqSTT] Transcribed ${done.text.length} chars (seq=${nextSeqToEmit})`);
+            done.transcriptCallback(done.text);
+        }
+        nextSeqToEmit++;
     }
 }
 
@@ -225,7 +233,8 @@ function startSpeechSTT(apiKey, lang, onTranscript, transport = null) {
     speechStartedAt = 0;
     speechChunkCount = 0;
     nextTranscriptSeq = 0;
-    lastEmittedSeq = -1;
+    nextSeqToEmit = 0;
+    finishedTranscripts = new Map();
     silenceThreshold = DEFAULT_SILENCE_RMS_THRESHOLD;
     noiseFloorSamples = [];
     noiseFloorLocked = false;
@@ -323,4 +332,9 @@ function isSpeechSTTActive() {
     return isStarted;
 }
 
-module.exports = { startSpeechSTT, pushAudio, stopSpeechSTT, isSpeechSTTActive };
+/** True while someone is talking or a piece of what they said is still being transcribed. */
+function isSpeechPending() {
+    return isStarted && (speechStartedAt > 0 || nextSeqToEmit < nextTranscriptSeq);
+}
+
+module.exports = { startSpeechSTT, pushAudio, stopSpeechSTT, isSpeechSTTActive, isSpeechPending };

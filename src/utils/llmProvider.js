@@ -94,6 +94,7 @@ const HEDGE_DELAY_MS = 2500;
 
 const OUTPUT_BUDGET = {
     live: 600, // a 45s spoken answer is ~170 tokens; the rest is safety margin
+    detailed: 1200, // non-interview profiles: a thorough written answer (1.0.4 allowed 1,024)
     vision: 2000, // screenshots return code
     verify: 1500,
 };
