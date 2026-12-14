@@ -3,6 +3,7 @@ import { ArrowUpRight, Check, Mic, Monitor, Layers } from 'lucide-react';
 import { productionRelease } from '../lib/productionRelease';
 import BillingManager from './BillingManager';
 import { HolidayOffer } from './Holiday';
+import { prices, usdChargeNote, useCurrency } from '../lib/currency';
 import './pricing.css';
 
 export interface PricingPageProps {
@@ -34,6 +35,9 @@ function AssistantStrip() {
 
 export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDownload, onInstallerDownload, checkoutLoading }: PricingPageProps) {
     const trials = productionRelease.freeTrialsEnabled;
+    const currency = useCurrency();
+    const usd = currency === 'USD';
+    const p = (key: keyof typeof prices) => prices[key][currency];
     return (
         <>
             <section className="wrap pricing-page" aria-labelledby="pricing-title">
@@ -56,7 +60,7 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
                         </div>
                         <h2 id="trial-title">Free trial</h2>
                         <div className="plan-price">
-                            <strong>₹0</strong>
+                            <strong>{p('free')}</strong>
                             <span>to try Hintio</span>
                         </div>
                         <p className="plan-description">
@@ -93,7 +97,7 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
                         </div>
                         <h2 id="monthly-title">Monthly</h2>
                         <div className="plan-price">
-                            <strong>₹2,049</strong>
+                            <strong>{p('monthly')}</strong>
                             <span>/ month</span>
                         </div>
                         <p className="plan-description">
@@ -121,7 +125,8 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
                             </li>
                         </ul>
                         <p className="plan-footnote">
-                            ₹2,049 billed monthly. Renews until cancelled, up to 120 cycles. Cancel future renewal in Manage billing below.
+                            {usd ? 'About $22 (₹2,049, charged in rupees)' : '₹2,049'} billed monthly. Renews until cancelled, up to 120 cycles. Cancel
+                            future renewal in Manage billing below.
                         </p>
                         <button className="plan-recover" onClick={() => onRecover('monthly')}>
                             Already paid? Retrieve monthly key <ArrowUpRight size={13} />
@@ -130,11 +135,11 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
                     <article className="plan-panel plan-yearly" aria-labelledby="yearly-title">
                         <div className="plan-label">
                             <span>Yearly prepaid access</span>
-                            <span className="plan-year-saving">Save ₹10,588*</span>
+                            <span className="plan-year-saving">Save {p('yearlySaving')}*</span>
                         </div>
                         <h2 id="yearly-title">Yearly</h2>
                         <div className="plan-price">
-                            <strong>₹14,000</strong>
+                            <strong>{p('yearly')}</strong>
                             <span>/ year</span>
                         </div>
                         <p className="plan-description">
@@ -162,7 +167,8 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
                             </li>
                         </ul>
                         <p className="plan-footnote">
-                            ₹14,000 paid once. Renew manually when you need to. *Compared with 12 monthly payments of ₹2,049.
+                            {usd ? 'About $152 (₹14,000, charged in rupees)' : '₹14,000'} paid once. Renew manually when you need to. *Compared with 12
+                            monthly payments of {p('monthly')}.
                         </p>
                         <button className="plan-recover" onClick={() => onRecover('yearly')}>
                             Already paid? Retrieve yearly key <ArrowUpRight size={13} />
@@ -209,8 +215,8 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
                     <strong>Try it on your PC first.</strong>
                     <p>
                         The current Windows release ({productionRelease.version}) is unsigned. Smart App Control may block installation; the Microsoft
-                        Store release is pending. Confirm Hintio opens before purchasing. Prices are in INR. Review the final amount in Razorpay
-                        before paying.
+                        Store release is pending. Confirm Hintio opens before purchasing. {usd ? usdChargeNote : 'Prices are in INR.'} Review the final amount in
+                        Razorpay before paying.
                     </p>
                 </aside>
             </section>
@@ -235,13 +241,13 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
                     <details>
                         <summary>Does monthly access renew automatically?</summary>
                         <p>
-                            Yes. The monthly plan is ₹2,049 per billing cycle, recurring for up to 120 cycles. Use Manage billing below to cancel
+                            Yes. The monthly plan is {usd ? 'about $22 (₹2,049)' : '₹2,049'} per billing cycle, recurring for up to 120 cycles. Use Manage billing below to cancel
                             future renewals. You retain the current paid period. Cancellation does not itself refund a payment.
                         </p>
                     </details>
                     <details>
                         <summary>Will the yearly plan charge me again?</summary>
-                        <p>No. ₹14,000 is a single payment for 365 days. It does not renew automatically. Renew manually when you want more time.</p>
+                        <p>No. {usd ? 'About $152 (₹14,000)' : '₹14,000'} is a single payment for 365 days. It does not renew automatically. Renew manually when you want more time.</p>
                     </details>
                     <details>
                         <summary>Are paid sessions limited?</summary>

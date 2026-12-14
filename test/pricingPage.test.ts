@@ -8,6 +8,7 @@ import { productionRelease } from '../src/lib/productionRelease';
 
 const localRequire = createRequire(import.meta.url);
 let release = { ...productionRelease, freeTrialsEnabled: true };
+let currency: 'INR' | 'USD' = 'INR';
 const source = fs.readFileSync(new URL('../src/marketing/PricingPage.tsx', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, {
     compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -19,6 +20,7 @@ const scope = {
         if (name.endsWith('.css')) return {};
         if (name === '../lib/productAnalytics') return { trackWebEvent: () => {} };
         if (name === './Holiday') return { HolidayOffer };
+        if (name === '../lib/currency') return { ...localRequire('../src/lib/currency.ts'), useCurrency: () => currency };
         if (name.includes('BillingManager')) return { default: () => null };
         if (name.includes('productionRelease'))
             return {
@@ -43,7 +45,8 @@ function text(node: unknown): string {
     if (node && typeof node === 'object' && 'props' in node) return text((node as Element).props.children);
     return '';
 }
-function fixture(loading = false, trials = true) {
+function fixture(loading = false, trials = true, shown: 'INR' | 'USD' = 'INR') {
+    currency = shown;
     release = { ...productionRelease, freeTrialsEnabled: trials };
     const calls: string[] = [];
     const root = scope.exports.default({
@@ -114,4 +117,15 @@ test('with trials switched off, pricing shows only the paid plans and no trial w
     assert.equal(f.nodes.some(n => text(n.props.children).includes('Free trial')), false);
     f.button('Choose monthly');
     f.button('Choose yearly');
+});
+
+test('India sees rupee prices', () => {
+    const all = text(fixture().nodes.map(n => n.props.children));
+    for (const price of ['₹2,049', '₹14,000']) assert(all.includes(price), 'Missing ' + price);
+    assert(!all.includes('$22'));
+});
+test('everyone else sees dollar prices and that checkout charges in rupees', () => {
+    const all = elements(fixture(false, true, 'USD').nodes[0]).map(n => text(n.props.children)).join(' ');
+    for (const price of ['$22', '$152', '$112']) assert(all.includes(price), 'Missing ' + price);
+    assert(all.includes('charged in rupees'));
 });

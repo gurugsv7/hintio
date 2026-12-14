@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Gift, Snowflake } from 'lucide-react';
 import { holidayActive } from '../lib/holiday';
+import { prices, useCurrency } from '../lib/currency';
 import './holiday.css';
 
 // Drawn here so the hat stays sharp at any size and needs no image download.
@@ -26,12 +27,13 @@ export function Lights() {
 }
 
 export function HolidayBanner({ onOpen }: { onOpen: () => void }) {
+    const currency = useCurrency();
     if (!holidayActive()) return null;
     return (
         <button type="button" className="holiday-banner" onClick={onOpen}>
             <Gift size={16} aria-hidden="true" />
             <span>
-                <strong>Holiday offer:</strong> 2 months for ₹2,049. Ends 5 January.
+                <strong>Holiday offer:</strong> 2 months for {prices.holiday[currency]}. Ends 5 January.
             </span>
             <ArrowUpRight size={15} aria-hidden="true" />
         </button>
@@ -39,7 +41,9 @@ export function HolidayBanner({ onOpen }: { onOpen: () => void }) {
 }
 
 export function HolidayOffer({ busy, onBuy, onRecover }: { busy: boolean; onBuy: () => void; onRecover: () => void }) {
+    const currency = useCurrency();
     if (!holidayActive()) return null;
+    const usd = currency === 'USD';
     return (
         <section className="holiday-offer" aria-labelledby="holiday-offer-title">
             <div>
@@ -47,12 +51,14 @@ export function HolidayOffer({ busy, onBuy, onRecover }: { busy: boolean; onBuy:
                     <Gift size={15} aria-hidden="true" /> Holiday offer · ends 5 January 2027
                 </span>
                 <h2 id="holiday-offer-title">Buy 1 month, get 1 free</h2>
-                <p>60 days of Hintio for ₹2,049. One payment, no automatic renewal.</p>
+                <p>
+                    60 days of Hintio for {usd ? 'about $22 (₹2,049, charged in rupees)' : '₹2,049'}. One payment, no automatic renewal.
+                </p>
             </div>
             <div className="holiday-offer-actions">
                 <div className="holiday-offer-price">
-                    <s>₹4,098</s>
-                    <strong>₹2,049</strong>
+                    <s>{prices.holidayWas[currency]}</s>
+                    <strong>{prices.holiday[currency]}</strong>
                 </div>
                 <button type="button" className="plan-action plan-action-lime" disabled={busy} onClick={onBuy}>
                     {busy ? 'Opening checkout…' : 'Get 2 months'} <ArrowUpRight size={18} />

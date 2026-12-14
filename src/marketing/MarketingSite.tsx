@@ -48,6 +48,7 @@ import {
     trackWebEvent,
     type AnalyticsChoice,
 } from '../lib/productAnalytics';
+import { useCurrency } from '../lib/currency';
 
 interface Props {
     onDownload: () => void;
@@ -277,6 +278,7 @@ function ScreenshotStack() {
     );
 }
 function FAQ({ items }: { items?: [string, string][] }) {
+    const usd = useCurrency() === 'USD';
     const faqs: [string, string][] = items ?? [
         [
             'What does Hintio do?',
@@ -289,7 +291,7 @@ function FAQ({ items }: { items?: [string, string][] }) {
         [
             'When does my access expire?',
             (productionRelease.freeTrialsEnabled ? 'The free trial has three sessions of up to 10 minutes each and expires after 30 days. ' : '') +
-            (holidayActive() ? 'The holiday offer is one payment of ₹2,049 for 60 days, available until 5 January 2027, with no automatic renewal. ' : '') +
+            (holidayActive() ? 'The holiday offer is one payment of ' + (usd ? 'about $22 (₹2,049, charged in rupees)' : '₹2,049') + ' for 60 days, available until 5 January 2027, with no automatic renewal. ' : '') +
             'Monthly access renews until cancelled. Yearly access is prepaid for 365 days. Paid plans have no fixed session-count allowance; your key must remain active and unexpired.',
         ],
         [
