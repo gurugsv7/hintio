@@ -11,7 +11,7 @@ const { isStoreDistribution, StoreUpdateService } = require('./utils/distributio
 const { refreshWindowsIcon } = require('./utils/windowsIcon');
 const path = require('path');
 const fs = require('fs');
-const { createWindow } = require('./utils/window');
+const { createWindow, setQuestionCaptureShortcut } = require('./utils/window');
 const { setupProviderRuntimeIpcHandlers, stopMacOSAudioCapture, sendToRenderer, clearRuntimeProviderSecrets } = require('./utils/providerRuntime');
 const storage = require('./storage');
 const { createUsageAnalytics, forgetInstallId, getInstallId } = require('./utils/usageAnalytics');
@@ -184,6 +184,7 @@ app.whenReady().then(async () => {
             if (!storage.getConfig().cloudConsent)
                 throw new Error('Cloud processing consent is required. Complete the privacy step before starting a session.');
         },
+        onListeningChange: setQuestionCaptureShortcut,
     });
     setupStorageIpcHandlers();
     setupGeneralIpcHandlers();

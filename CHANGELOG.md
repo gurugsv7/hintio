@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.20 — 2026-12-15
+
+- Fixed answers getting stuck in 1.0.19. With background sound from a call or a video, Hintio thought someone was still talking and held every answer for up to 20 seconds, and a greeting such as "Hi, how are you?" got its own answer that later questions were folded into. Hintio now tells steady background sound apart from speech, never waits more than a few seconds past a pause, and doesn't answer greetings on their own.
+- Hintio waits until the speaker has actually finished: about a second after a clear question, longer when the sentence trails off ("Can you walk me through…"). A long sales pitch or a multi-part question is answered once, as a whole.
+- What is said before a question stays with it ("You used Kafka for the pipeline… why not RabbitMQ?"), and details added right after a question ("Assume ten million users") update the answer in the same window.
+- New capture key, F9: press it when a question starts and again when it ends, and Hintio answers exactly what was said in between, straight away. F9 is only taken while a session is running, and can be changed in Settings.
+- Requests such as "I want your view on…", "I'd love your thoughts", "Sell me this pen" and "I was wondering…" are now answered. "Hello? Can you hear me?" and small talk are not.
+- In meeting, sales and other call modes, answers are written as your reply: they no longer repeat the question back to you or invent figures nobody mentioned.
+- If the speech service is busy, the status bar now says so instead of staying on "Listening...", and one slow transcription no longer holds up the rest.
+- "Both" audio mode now mixes your microphone with the call audio instead of interleaving them, which garbled speech whenever the microphone picked up sound.
+- Typed answers no longer end with a practice question nobody asked for.
+
 ## 1.0.19 — 2026-12-14
 
 - Spoken questions are answered once, in full. Hintio now waits until the speaker has finished (about half a second after a complete sentence, longer after one that trails off) instead of answering each fragment, so you no longer see a half answer that is rewritten moments later.

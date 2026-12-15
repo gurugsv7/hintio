@@ -42,19 +42,41 @@ test('a slow first piece and a fast second piece are both delivered, in order', 
     }
 });
 
-test('spoken pieces wait for the speaker to finish before they are answered', () => {
+test('spoken pieces go to the turn taker with their timing, which decides what to answer', () => {
     const runtime = fs.readFileSync(path.join(__dirname, '../src/utils/providerRuntime.js'), 'utf8');
-    const start = runtime.indexOf('const SPOKEN_SETTLE_COMPLETE_MS');
-    const end = runtime.indexOf('function clearHeldSpokenTranscript');
-    const delay = new Function(runtime.slice(start, end) + '\nreturn spokenSettleDelay;')();
-    assert.equal(delay('What is an ECS target group?'), 500);
-    assert.equal(delay('Explain the retry logic.'), 500);
-    assert.equal(delay('Can you give me'), 1400);
-    assert.equal(delay('So in your last project,'), 1400);
-    // The transcript callback only holds; the gate runs on the whole joined question.
-    assert.match(runtime, /transcription => \{[\s\S]{0,200}holdSpokenTranscript\(transcription\);/);
-    assert.match(runtime, /speechStt\.isSpeechPending\(\) && Date\.now\(\) - heldSpokenSince < SPOKEN_TURN_MAX_HOLD_MS/);
-    assert.match(runtime, /function dispatchSpokenTurn\(transcription\) \{\s*const gate = shouldDispatchInterviewerTurn\(transcription\);/);
+    // The transcript callback only hands the piece over; pauses, context and follow-ups are
+    // handled in turnTaking.js (see turnTaking.test.js).
+    assert.match(runtime, /\(transcription, timing\) => \{[\s\S]{0,200}turnTaker\.addPiece\(transcription, timing\);/);
+    // Talking and transcribing are separate checks, each with a bounded wait (see turnTaking.js).
+    assert.match(runtime, /isSpeaking: \(\) => speechStt\.isSpeaking\(\)/);
+    assert.match(runtime, /isTranscribing: \(\) => speechStt\.isTranscribing\(\)/);
+    assert.match(runtime, /absorbStatements: \(\) => currentAudioMode === 'speaker_only'/);
+    // Spoken turns are written as a reply to the speaker, never as the speaker's question repeated back.
+    assert.match(runtime, /sendToGemini\(transcription, \{ replaceLast, spoken: true \}\)/);
+    assert.match(runtime, /options\.spoken && !isInterview \? `\$\{profilePrompt\}\\n\\n\$\{SPOKEN_TURN_ROLES\}`/);
+});
+
+test('speech-to-text reports when each piece was spoken', async () => {
+    const pieces = [];
+    speechStt.startSpeechSTT(
+        '',
+        'en-US',
+        (text, timing) => pieces.push({ text, timing }),
+        async () => 'Why React?'
+    );
+    try {
+        await speak(22, false);
+        const startedAround = Date.now();
+        await speak(5, true);
+        const endedAround = Date.now();
+        await speak(8, false);
+        await wait(200);
+        assert.equal(pieces.length, 1);
+        assert.ok(Math.abs(pieces[0].timing.speechStartedAt - startedAround) < 250, 'start time');
+        assert.ok(Math.abs(pieces[0].timing.speechEndedAt - endedAround) < 250, 'end time');
+    } finally {
+        speechStt.stopSpeechSTT();
+    }
 });
 
 test('non-interview profiles may write longer answers than spoken interview ones', () => {
@@ -62,4 +84,61 @@ test('non-interview profiles may write longer answers than spoken interview ones
     assert.ok(OUTPUT_BUDGET.detailed >= 1024 && OUTPUT_BUDGET.detailed <= 2000);
     const runtime = fs.readFileSync(path.join(__dirname, '../src/utils/providerRuntime.js'), 'utf8');
     assert.match(runtime, /maxTokens: isInterview \? OUTPUT_BUDGET\.live : OUTPUT_BUDGET\.detailed,/);
+});
+
+test('a failed transcription is reported instead of leaving the user on "Listening..."', async () => {
+    const errors = [];
+    speechStt.startSpeechSTT(
+        '',
+        'en-US',
+        () => {},
+        async () => {
+            throw new Error('AI service is busy. Try again shortly.');
+        },
+        message => errors.push(message)
+    );
+    try {
+        await speak(22, false);
+        await speak(5, true);
+        await speak(8, false);
+        await wait(100);
+        assert.deepEqual(errors, ['AI service is busy. Try again shortly.']);
+    } finally {
+        speechStt.stopSpeechSTT();
+    }
+    const runtime = fs.readFileSync(path.join(__dirname, '../src/utils/providerRuntime.js'), 'utf8');
+    assert.match(runtime, /Speech service is busy — some words may be missed/);
+});
+
+test('background sound that starts mid-session stops counting as speech', async () => {
+    // A steady background (a video, a fan, a noisy line) at about 1/6 of speech level.
+    const background = () => {
+        const b = Buffer.alloc(4800);
+        for (let i = 0; i < 2400; i++) b.writeInt16LE(Math.round(1500 * Math.sin(i / 5)), i * 2);
+        return b.toString('base64');
+    };
+    const heard = [];
+    speechStt.startSpeechSTT(
+        '',
+        'en-US',
+        text => heard.push({ text, at: Date.now() }),
+        async () => 'piece'
+    );
+    try {
+        await speak(22, false); // calibrated in a quiet room
+        for (let i = 0; i < 170; i++) speechStt.pushAudio(background()); // then the background starts
+        await wait(1200);
+        heard.length = 0;
+        await speak(8, true); // someone speaks over it
+        const spokeUntil = Date.now();
+        for (let i = 0; i < 15; i++) {
+            speechStt.pushAudio(background());
+            await wait(100);
+        }
+        assert.equal(heard.length, 1, 'the speech was cut at the pause, not 15 s later');
+        assert.ok(heard[0].at - spokeUntil < 1500, `sent ${heard[0].at - spokeUntil} ms after speaking`);
+        assert.equal(speechStt.isSpeaking(), false, 'the background alone is not someone talking');
+    } finally {
+        speechStt.stopSpeechSTT();
+    }
 });

@@ -484,6 +484,7 @@ export class CustomizeView extends LitElement {
             nextResponse: isMac ? 'Cmd+]' : 'Ctrl+]',
             scrollUp: isMac ? 'Cmd+Shift+Up' : 'Ctrl+Shift+Up',
             scrollDown: isMac ? 'Cmd+Shift+Down' : 'Ctrl+Shift+Down',
+            captureQuestion: 'F9',
         };
     }
 
@@ -496,6 +497,11 @@ export class CustomizeView extends LitElement {
             { key: 'toggleVisibility', name: 'Toggle Visibility', description: 'Show or hide the app window' },
             { key: 'toggleClickThrough', name: 'Toggle Click-through', description: 'Enable or disable click-through mode' },
             { key: 'nextStep', name: 'Ask Next Step', description: 'Take screenshot and ask for next step' },
+            {
+                key: 'captureQuestion',
+                name: 'Capture Question',
+                description: 'Press when a question starts and again when it ends to answer all of it at once (only while a session runs)',
+            },
             { key: 'dualScreenshot', name: 'Multi Screenshot Answer', description: 'Capture up to 3 screenshots and send together' },
             { key: 'dualScreenshotFinish', name: 'Finish Multi Screenshot', description: 'Send captured screenshots early (min 2)' },
             { key: 'debugScreenshot', name: 'Debug Failed Test', description: 'Capture failed test output and get line-level fix guidance' },

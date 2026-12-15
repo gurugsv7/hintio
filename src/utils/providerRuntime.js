@@ -10,7 +10,9 @@ const {
     buildLiveInterviewPrompt,
     describeSpokenLanguage,
 } = require('./interviewProfiles');
-const { getGroqApiKey, getInterviewDomain, incrementCharUsage } = require('../storage');
+const { getGroqApiKey, getInterviewDomain, getPreferences, incrementCharUsage } = require('../storage');
+const { createTurnTaker } = require('./turnTaking');
+const { createMicMixer } = require('./audioMix');
 const { randomUUID } = require('node:crypto');
 const { gatewayRequest, gatewayJson, gatewayChat, gatewayTranscribe } = require('./managedGateway');
 let pendingGatewayRequest = null;
@@ -44,67 +46,17 @@ let currentLanguage = '';
 let currentInterviewDomain = '';
 let runtimeProviderSecrets = null;
 let runtimeSecretsToken = '';
-let lastAcceptedTranscriptNormalized = '';
-// The interviewer's current turn, as heard so far. Speech-to-text splits a long
-// question at a thinking pause, so a single question can arrive as two or three
-// transcripts. Everything that lands inside the continuation window belongs to
-// the same question and is answered in ONE window, not several.
-let currentTurnText = '';
-let currentTurnStartedAt = 0;
-let lastAcceptedTranscriptAt = 0;
 let isGeminiResponseInFlight = false;
 let pendingInterviewerTranscript = '';
 // Set when the queued transcript continues the question already being answered.
 let pendingReplacesLast = false;
+// Whose audio is captured: 'speaker_only' (the default), 'mic_only', 'both' or 'none'.
+let currentAudioMode = 'speaker_only';
 let trialSessionTimeoutHandle = null;
 let isTrialSessionTimedOut = false;
 
 const THREE_USAGE_SESSION_TIMEOUT_MS = 10 * 60 * 1000;
 const FAST_INTERVIEW_CUSTOM_CONTEXT_MAX_CHARS = 1400;
-// "Why?", "Big-O?", "Explain closures." are real interview questions. A high
-// floor here drops exactly the turns where an instant answer matters most.
-const MIN_TURN_WORDS = 2;
-// Long enough to swallow Whisper re-emitting the same tail, short enough that
-// "sorry, could you repeat that?" is not locked out.
-const DUPLICATE_TRANSCRIPT_WINDOW_MS = 7000;
-const MIN_MEANINGFUL_WORDS = 2;
-const QUESTION_LEAD_PATTERN = /^(what|why|how|when|where|who|which|can|could|would|do|does|did|is|are|was|were)\b/;
-const PROMPT_LEAD_PATTERN =
-    /^(tell me|walk me through|take me through|talk me through|explain|describe|compare|implement|write|build|design|solve|give me|can you|could you|would you|let's|lets|move on|next question|now |suppose|imagine|consider)\b/;
-const COMPARISON_STYLE_PATTERNS = [
-    /\b(flexbox|grid)\b.*\b(vs|versus|or)\b.*\b(flexbox|grid)\b/,
-    /\b(which one|which)\b.*\b(better|best|prefer|recommended)\b/,
-    /\b(when|where) (should|do) i use\b.*\b(flexbox|grid|memo|memoization|callback)\b/,
-    /\b(difference between|compare|comparison between)\b/,
-    /\b(choose|pick|use|go with|opt for)\b.*\b(flexbox|grid|memo|memoization|callback)\b/,
-];
-const DECISION_STYLE_PATTERNS = [
-    /\b(which|what)\b.*\b(should|could|would|can)\b.*\b(i|we|you)\b/,
-    /\b(should|could|would|can)\b.*\b(i|we|you)\b.*\b(choose|pick|use|go with|opt for|recommend|prefer)\b/,
-    /\b(which|what)\b.*\b(better|best|recommended|prefer)\b/,
-    /\b(compare|difference between|between|versus|vs)\b/,
-    /\b(help me decide|suggest|recommend|advise)\b/,
-];
-const FILLER_WORDS = new Set([
-    'um',
-    'uh',
-    'hmm',
-    'huh',
-    'mm',
-    'mmm',
-    'ah',
-    'oh',
-    'er',
-    'erm',
-    'hmmm',
-    'yeah',
-    'yep',
-    'nope',
-    'okay',
-    'ok',
-    'right',
-    'hmmmmm',
-]);
 const RATE_LIMIT_POLICIES = {
     authResolve: {
         windowMs: 10 * 60 * 1000,
@@ -162,171 +114,73 @@ function logLatencyError(provider, requestStartedAt, metadata = {}) {
     console.log(`[Latency][${provider}][Error] ${parts}`.trim());
 }
 
-function normalizeTranscriptForGate(text = '') {
-    let normalized = String(text || '')
-        .toLowerCase()
-        .replace(/[^a-z0-9\s?]/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
+// "both" mode: the microphone is mixed into the speaker stream instead of interleaved with it.
+const micMixer = createMicMixer({ push: data => speechStt.pushAudio(data) });
 
-    if (!normalized) return '';
+let lastSpeechError = { status: '', at: 0 };
 
-    const replacements = [
-        [/\bflex board\b/g, 'flexbox'],
-        [/\bflexboards\b/g, 'flexbox'],
-        [/\bflexboard\b/g, 'flexbox'],
-        [/\buse memo\b/g, 'usememo'],
-        [/\buse effect\b/g, 'useeffect'],
-        [/\buse callback\b/g, 'usecallback'],
-        [/\breact memo\b/g, 'reactmemo'],
-    ];
-
-    for (const [pattern, replacement] of replacements) {
-        normalized = normalized.replace(pattern, replacement);
-    }
-
-    return normalized;
+function reportSpeechError(message) {
+    const status = /busy/i.test(message)
+        ? 'Speech service is busy — some words may be missed'
+        : 'Could not transcribe speech — check your connection';
+    lastSpeechError = { status, at: Date.now() };
+    sendToRenderer('update-status', status);
 }
 
-function getGateWordStats(normalizedText = '') {
-    const words = String(normalizedText || '')
-        .split(' ')
-        .filter(Boolean);
-    const contentWords = words.filter(word => /[a-z]/.test(word));
-    const meaningfulWords = contentWords.filter(word => word.length >= 3 && !FILLER_WORDS.has(word));
-    const likelyNoiseTokens = meaningfulWords.filter(word => word.length >= 5 && !/[aeiou]/.test(word));
+const CAPTURE_STATUS = 'Capturing question… press the capture key again to answer';
 
-    return {
-        words,
-        contentWords,
-        meaningfulWords,
-        likelyNoiseTokens,
-    };
-}
-
-function isQuestionLikeTurn(normalizedText = '', stats = null) {
-    if (!normalizedText) return false;
-
-    const turnStats = stats || getGateWordStats(normalizedText);
-    const wordCount = turnStats.words.length;
-    const meaningfulCount = turnStats.meaningfulWords.length;
-    const mostlyNoise = turnStats.meaningfulWords.length > 0 && turnStats.likelyNoiseTokens.length / turnStats.meaningfulWords.length >= 0.6;
-    if (mostlyNoise) return false;
-
-    if (wordCount < MIN_TURN_WORDS) return false;
-    if (meaningfulCount < MIN_MEANINGFUL_WORDS) return false;
-
-    const hasQuestionMark = normalizedText.includes('?');
-    const startsWithQuestionCue = QUESTION_LEAD_PATTERN.test(normalizedText);
-    const startsWithPromptCue = PROMPT_LEAD_PATTERN.test(normalizedText);
-    const hasActionCue =
-        /\b(explain|describe|compare|implement|write|build|design|solve|difference|between|approach|complexity|why|how|what|which)\b/.test(
-            normalizedText
-        );
-    const hasComparisonCue = COMPARISON_STYLE_PATTERNS.some(pattern => pattern.test(normalizedText));
-    const hasDecisionCue = DECISION_STYLE_PATTERNS.some(pattern => pattern.test(normalizedText));
-
-    // Anything phrased as a question is a question.
-    if (hasQuestionMark) return true;
-    if (startsWithQuestionCue || startsWithPromptCue) return true;
-    if (hasComparisonCue || (hasDecisionCue && hasActionCue)) return true;
-
-    // Imperatives and topic switches ("now the system design part", "take me
-    // through the incident") carry no question mark and no lead cue. An action
-    // cue plus real content is enough: a false accept costs one cheap Flash
-    // call, a false reject costs the interviewer repeating themselves.
-    return hasActionCue && meaningfulCount >= 3;
-}
-
-// A pause long enough to split the transcript, but short enough that the
-// interviewer is plainly still asking the same thing. Beyond this, a new
-// transcript is a genuinely new question.
-const TURN_CONTINUATION_WINDOW_MS = 12_000;
-
-// How long a spoken piece is held before it is answered (see holdSpokenTranscript).
-const SPOKEN_SETTLE_COMPLETE_MS = 500; // the piece ends a sentence: "…does it use it?"
-const SPOKEN_SETTLE_PARTIAL_MS = 1400; // it trails off: "Can you give me"
-const SPOKEN_TURN_MAX_HOLD_MS = 20_000; // never hold one question longer than this
-let heldSpokenText = '';
-let heldSpokenSince = 0;
-let heldSpokenTimer = null;
-
-function spokenSettleDelay(text = '') {
-    return /[.?!]["'”’)\]]*\s*$/.test(String(text).trim()) ? SPOKEN_SETTLE_COMPLETE_MS : SPOKEN_SETTLE_PARTIAL_MS;
-}
-
-function clearHeldSpokenTranscript() {
-    clearTimeout(heldSpokenTimer);
-    heldSpokenTimer = null;
-    heldSpokenText = '';
-    heldSpokenSince = 0;
-}
+// Decides when the other person has finished speaking and what exactly to answer: pauses,
+// statements held as context, follow-ups folded into the same answer (see turnTaking.js).
+const turnTaker = createTurnTaker({
+    isSpeaking: () => speechStt.isSpeaking(),
+    isTranscribing: () => speechStt.isTranscribing(),
+    onDispatch: (text, info) => dispatchSpokenTurn(text, info),
+    onListening: () => sendToRenderer('update-status', 'Listening...'),
+    onCapturing: () => sendToRenderer('update-status', CAPTURE_STATUS),
+    // When the capture came back empty because transcription just failed, say so instead.
+    onNothingCaptured: () =>
+        sendToRenderer('update-status', Date.now() - lastSpeechError.at < 10_000 ? lastSpeechError.status : "Didn't catch anything — listening"),
+    // With the user's own microphone captured, their spoken answer must not be folded into the
+    // question it answers.
+    absorbStatements: () => currentAudioMode === 'speaker_only',
+    log: line => console.log(line),
+});
 
 /**
- * Fold a transcript into the interviewer's current turn.
- *
- * Speech-to-text flushes on silence, so "in your project, what were you
- * predicting, what features did you build, and why XGBoost?" arrives as two or
- * three separate transcripts when the interviewer pauses to think. Answering
- * each one separately gives the candidate several answer windows for a single
- * question, and they cannot flip between windows mid-interview.
- *
- * So a transcript arriving inside the window is appended to what came before,
- * and the whole question is re-answered over the top of the existing answer.
- * The re-answer costs one extra request â€” trivial next to reading a half answer
- * to an interviewer.
+ * The capture key (F9 by default). First press: everything said from now on is one
+ * question, and nothing is answered automatically. Second press: answer it straight away,
+ * without waiting for a pause.
  */
-function absorbIntoCurrentTurn(transcription) {
-    const text = String(transcription || '').trim();
-    const now = Date.now();
-    const withinWindow = currentTurnText && now - currentTurnStartedAt < TURN_CONTINUATION_WINDOW_MS;
-
-    if (!withinWindow) {
-        currentTurnText = text;
-        currentTurnStartedAt = now;
-        return { text, isContinuation: false };
+function toggleQuestionCapture() {
+    if (!speechStt.isSpeechSTTActive()) return { capturing: false, active: false };
+    if (turnTaker.isCapturing()) {
+        sendToRenderer('update-status', 'Processing...');
+        speechStt.flushNow();
+        void turnTaker.finishCapture();
+        return { capturing: false, active: true };
     }
-
-    // Whisper can re-emit the tail of the previous chunk; don't duplicate it.
-    const combined = currentTurnText.toLowerCase().includes(text.toLowerCase())
-        ? currentTurnText
-        : `${currentTurnText} ${text}`.replace(/\s+/g, ' ').trim();
-
-    currentTurnText = combined;
-    console.log(`[TurnGate] Continuation â€” treating as one question (${combined.length} chars)`);
-    return { text: combined, isContinuation: true };
+    turnTaker.startCapture();
+    sendToRenderer('update-status', CAPTURE_STATUS);
+    return { capturing: true, active: true };
 }
 
-function shouldDispatchInterviewerTurn(transcription = '') {
-    const normalized = normalizeTranscriptForGate(transcription);
-    if (!normalized) return { accept: false, reason: 'empty', normalized };
-
-    const stats = getGateWordStats(normalized);
-    if (stats.words.length < MIN_TURN_WORDS) {
-        return { accept: false, reason: 'too-short', normalized };
+function dispatchSpokenTurn(transcription, { replaceLast = false } = {}) {
+    if (isTrialSessionTimedOut) return;
+    if (isGeminiResponseInFlight) {
+        // An answer is still being written. Queue this one. A continuation of a question whose
+        // answer has not been shown yet still opens its own window.
+        pendingReplacesLast = pendingInterviewerTranscript ? pendingReplacesLast && replaceLast : replaceLast;
+        pendingInterviewerTranscript = transcription;
+        console.log(
+            replaceLast
+                ? '[TurnGate] Interviewer still talking — will re-answer the full question in place'
+                : '[TurnGate] Queued interviewer transcript while response is in-flight'
+        );
+        sendToRenderer('update-status', 'Listening...');
+        return;
     }
-
-    if (stats.meaningfulWords.length < MIN_MEANINGFUL_WORDS) {
-        return { accept: false, reason: 'low-signal', normalized };
-    }
-
-    if (!isQuestionLikeTurn(normalized, stats)) {
-        return { accept: false, reason: 'not-question-like', normalized };
-    }
-
-    const now = Date.now();
-    const isDuplicate =
-        lastAcceptedTranscriptNormalized &&
-        normalized === lastAcceptedTranscriptNormalized &&
-        now - lastAcceptedTranscriptAt < DUPLICATE_TRANSCRIPT_WINDOW_MS;
-
-    if (isDuplicate) {
-        return { accept: false, reason: 'duplicate', normalized };
-    }
-
-    lastAcceptedTranscriptNormalized = normalized;
-    lastAcceptedTranscriptAt = now;
-    return { accept: true, reason: 'accepted', normalized };
+    sendToRenderer('update-status', 'Processing...');
+    sendToGemini(transcription, { replaceLast, spoken: true });
 }
 
 /**
@@ -469,7 +323,8 @@ function startThreeUsageSessionTimeout() {
     trialSessionTimeoutHandle = setTimeout(async () => {
         isTrialSessionTimedOut = true;
         pendingInterviewerTranscript = '';
-        clearHeldSpokenTranscript();
+        turnTaker.reset();
+        notifyListening(false);
         isGeminiResponseInFlight = false;
 
         try {
@@ -487,14 +342,12 @@ function startThreeUsageSessionTimeout() {
 
 // Conversation management functions
 function initializeNewSession(profile = null, customPrompt = null, language = '') {
-    clearHeldSpokenTranscript();
+    turnTaker.reset();
     currentSessionId = Date.now().toString();
     conversationHistory = [];
     screenAnalysisHistory = [];
     groqConversationHistory = [];
     pendingInterviewerTranscript = '';
-    currentTurnText = '';
-    currentTurnStartedAt = 0;
     clearTrialSessionTimeout();
     currentProfile = normalizeProfile(profile);
     currentCustomPrompt = customPrompt;
@@ -690,7 +543,10 @@ function buildFastInterviewSystemPrompt(questionShape, customContext = '') {
             .replace('\nTHIS QUESTION\n', "\nTHIS QUESTION (default shape: the user's own instructions at the end override it)\n")
             .replace('\nRULES\n', "\nRULES (defaults: the user's own instructions at the end override any of them)\n")
             .replace('Do not draw ASCII diagrams. ', '')
-            .replace('- No code blocks, bullets, headers or markdown.', '- No headers. A fenced block is allowed only for code or a diagram the user asked for.');
+            .replace(
+                '- No code blocks, bullets, headers or markdown.',
+                '- No headers. A fenced block is allowed only for code or a diagram the user asked for.'
+            );
         return `${opened}\n\n**REMEMBER: about ${questionShape.seconds} seconds of speech unless the user's instructions below ask for something else. Blank lines between parts.**${ownBlock}`;
     }
 
@@ -785,10 +641,13 @@ async function verifyCodeAnswer(transcription, draftResponse) {
 
 /**
  * @param {string} transcription   the interviewer's question
- * @param {{replaceLast?: boolean}} [options]
+ * @param {{replaceLast?: boolean, spoken?: boolean}} [options]
+ *   spoken marks a turn heard on the call (not typed), so the reply is written to the speaker.
  *   replaceLast overwrites the answer already on screen instead of opening a
  *   new window â€” used when the interviewer's question arrived in pieces.
  */
+const SPOKEN_TURN_ROLES = `Who is speaking: the user's message is a live transcript of what the other people on the call just said to the user. It may contain fillers, speech-to-text mistakes and the user's own name. Write the user's reply to them. Never repeat or restate their question back to them, never answer with a question of your own unless the format above asks for a follow-up, and never address the user by their own name. Do not invent numbers, names or facts that were not said on the call or given in the user's context; when you lack them, speak in general terms or say what you would check.`;
+
 async function sendToGemini(transcription, options = {}) {
     if (isGeminiResponseInFlight) {
         console.log('[TurnGate] Gemini response already in flight, skipping transcript');
@@ -835,9 +694,13 @@ async function sendToGemini(transcription, options = {}) {
     }
 
     // Use compact prompt for fast TTFT; fall back to session prompt only for non-interview profiles
-    const systemPrompt = isInterview
+    const profilePrompt = isInterview
         ? buildFastInterviewSystemPrompt(questionShape, currentCustomPrompt)
         : currentSystemPrompt || buildFastInterviewSystemPrompt(questionShape, currentCustomPrompt);
+    // A spoken turn is what someone else on the call said to the user, often with the user's name in
+    // it ("Before we close, Guru, I want your view..."). Without this rule the meeting profile once
+    // answered as the asker: "Guru, is that driven by pricing or costs?"
+    const systemPrompt = options.spoken && !isInterview ? `${profilePrompt}\n\n${SPOKEN_TURN_ROLES}` : profilePrompt;
     const systemPromptChars = systemPrompt.length;
     const historyChars = historyToSend.reduce((sum, msg) => sum + (msg.content || '').length, 0);
     const requestStartedAt = Date.now();
@@ -861,7 +724,11 @@ async function sendToGemini(transcription, options = {}) {
             model: usedModel,
         } = await requestLlm({
             providers: llmProviders,
-            messages: [{ role: 'system', content: systemPrompt }, ...historyToSend, { role: 'user', content: transcription.trim() + userInstructionsReminder(currentCustomPrompt) }],
+            messages: [
+                { role: 'system', content: systemPrompt },
+                ...historyToSend,
+                { role: 'user', content: transcription.trim() + userInstructionsReminder(currentCustomPrompt) },
+            ],
             stream: true,
             temperature: 1,
             // Reasoning tokens are drawn from this same budget, so it carries
@@ -920,7 +787,8 @@ async function sendToGemini(transcription, options = {}) {
         // question) to do work that was about to be repeated anyway.
         const finalResponse = cleanedResponse;
         // With the user's own instructions, keep their paragraphs as written instead of splitting each sentence onto its own line.
-        const interviewResponse = isInterview && !userInstructionsBlock(currentCustomPrompt) ? formatInterviewAnswer(finalResponse, questionShape) : finalResponse;
+        const interviewResponse =
+            isInterview && !userInstructionsBlock(currentCustomPrompt) ? formatInterviewAnswer(finalResponse, questionShape) : finalResponse;
 
         // Show the formatted answer whenever it differs from what actually
         // reached the screen. The old check compared against the pre-humanizer
@@ -983,7 +851,7 @@ async function sendToGemini(transcription, options = {}) {
                 queuedReplaces ? '[TurnGate] Re-answering the full question in place' : '[TurnGate] Processing queued interviewer transcript'
             );
             sendToRenderer('update-status', 'Processing...');
-            sendToGemini(queuedTranscript, { replaceLast: queuedReplaces });
+            sendToGemini(queuedTranscript, { replaceLast: queuedReplaces, spoken: true });
         }
     }
 }
@@ -1319,7 +1187,17 @@ function stopMacOSAudioCapture() {
     }
 }
 
-function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {} } = {}) {
+// Told when a session starts and stops listening, so the capture key is only taken meanwhile.
+let notifyListening = () => {};
+
+function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}, onListeningChange = () => {} } = {}) {
+    notifyListening = active => {
+        try {
+            onListeningChange(active);
+        } catch (error) {
+            console.warn('[Session] Listening-change hook failed:', error.message);
+        }
+    };
     ipcMain.handle('resolve-provider-secrets', async (event, accessToken, options = {}) => {
         try {
             ensureStringWithinLimit(accessToken, 256, 'Access token');
@@ -1388,81 +1266,31 @@ function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}
             languageCode: currentLanguage,
         });
         initializeNewSession(profile, customPrompt, language);
+        micMixer.reset();
+        try {
+            currentAudioMode = getPreferences().audioMode || 'speaker_only';
+        } catch {
+            currentAudioMode = 'speaker_only';
+        }
 
         speechStt.startSpeechSTT(
             groqKey,
             language,
-            transcription => {
+            (transcription, timing) => {
                 if (isTrialSessionTimedOut) {
                     sendToRenderer('update-status', 'User timedout');
                     return;
                 }
-                holdSpokenTranscript(transcription);
+                turnTaker.addPiece(transcription, timing);
             },
-            managedSession ? (audio, lang) => gatewayTranscribe(managedSession, audio, 'audio/wav', lang) : null
+            managedSession ? (audio, lang) => gatewayTranscribe(managedSession, audio, 'audio/wav', lang) : null,
+            reportSpeechError
         );
         sendToRenderer('update-status', 'Listening...');
         console.log(`[Init] Groq Whisper STT started — ${describeLlmConfig()} will handle responses`);
+        notifyListening(true);
         return { success: true };
     });
-
-    // Speech arrives in pieces whenever the speaker pauses. A piece is held
-    // until they have finished: briefly after a complete sentence, longer after
-    // one that trails off ("Can you give me"), and never while they are still
-    // talking or an earlier piece is still being transcribed. Answering each
-    // piece separately showed half answers and dropped openings such as
-    // "So in your last project," that are not questions on their own.
-    function holdSpokenTranscript(transcription) {
-        const piece = String(transcription || '').trim();
-        if (!piece) return;
-        heldSpokenText = heldSpokenText ? `${heldSpokenText} ${piece}`.replace(/\s+/g, ' ') : piece;
-        if (!heldSpokenSince) heldSpokenSince = Date.now();
-        sendToRenderer('update-status', 'Listening...');
-        clearTimeout(heldSpokenTimer);
-        heldSpokenTimer = setTimeout(releaseHeldTranscript, spokenSettleDelay(heldSpokenText));
-    }
-
-    function releaseHeldTranscript() {
-        heldSpokenTimer = null;
-        if (!heldSpokenText) return;
-        if (speechStt.isSpeechPending() && Date.now() - heldSpokenSince < SPOKEN_TURN_MAX_HOLD_MS) {
-            heldSpokenTimer = setTimeout(releaseHeldTranscript, 250);
-            return;
-        }
-        const transcription = heldSpokenText;
-        heldSpokenText = '';
-        heldSpokenSince = 0;
-        if (isTrialSessionTimedOut) return;
-        dispatchSpokenTurn(transcription);
-    }
-
-    function dispatchSpokenTurn(transcription) {
-        const gate = shouldDispatchInterviewerTurn(transcription);
-        if (!gate.accept) {
-            console.log(`[TurnGate] Ignored transcript (${gate.reason}), ${String(transcription || '').length} chars`);
-            sendToRenderer('update-status', 'Listening...');
-            return;
-        }
-
-        const turn = absorbIntoCurrentTurn(transcription);
-
-        if (isGeminiResponseInFlight) {
-            // A continuation supersedes the answer being written right now:
-            // when it lands it must overwrite that window, not open a new one.
-            pendingInterviewerTranscript = turn.text;
-            pendingReplacesLast = turn.isContinuation;
-            console.log(
-                turn.isContinuation
-                    ? '[TurnGate] Interviewer still talking — will re-answer the full question in place'
-                    : '[TurnGate] Queued interviewer transcript while response is in-flight'
-            );
-            sendToRenderer('update-status', 'Listening...');
-            return;
-        }
-
-        sendToRenderer('update-status', 'Processing...');
-        sendToGemini(turn.text, { replaceLast: turn.isContinuation });
-    }
 
     ipcMain.handle('send-audio-content', async (event, { data, mimeType }) => {
         if (isTrialSessionTimedOut) {
@@ -1473,9 +1301,9 @@ function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}
         ensureStringWithinLimit(data, 131_072, 'Audio chunk');
         ensureStringWithinLimit(mimeType || '', 100, 'Audio MIME type');
 
-        // Azure STT path â€” push audio to speech-to-text buffer
         if (speechStt.isSpeechSTTActive()) {
-            speechStt.pushAudio(data);
+            if (currentAudioMode === 'both') micMixer.speaker(data);
+            else speechStt.pushAudio(data);
             return { success: true };
         }
         return { success: false, error: 'Azure STT is not initialized' };
@@ -1491,9 +1319,9 @@ function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}
         ensureStringWithinLimit(data, 131_072, 'Audio chunk');
         ensureStringWithinLimit(mimeType || '', 100, 'Audio MIME type');
 
-        // Azure STT path â€” mic audio also goes to speech-to-text buffer
         if (speechStt.isSpeechSTTActive()) {
-            speechStt.pushAudio(data);
+            if (currentAudioMode === 'both') micMixer.mic(data);
+            else speechStt.pushAudio(data);
             return { success: true };
         }
         return { success: false, error: 'Azure STT is not initialized' };
@@ -1640,7 +1468,9 @@ function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}
             clearTrialSessionTimeout();
             stopMacOSAudioCapture();
             clearRuntimeProviderSecrets();
-            clearHeldSpokenTranscript();
+            turnTaker.reset();
+            micMixer.reset();
+            notifyListening(false);
 
             if (speechStt.isSpeechSTTActive()) {
                 speechStt.stopSpeechSTT();
@@ -1658,4 +1488,5 @@ module.exports = {
     stopMacOSAudioCapture,
     setupProviderRuntimeIpcHandlers,
     clearRuntimeProviderSecrets,
+    toggleQuestionCapture,
 };

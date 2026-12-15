@@ -294,6 +294,7 @@ export class HelpView extends LitElement {
             nextResponse: isMac ? 'Cmd+]' : 'Ctrl+]',
             scrollUp: isMac ? 'Cmd+Shift+Up' : 'Ctrl+Shift+Up',
             scrollDown: isMac ? 'Cmd+Shift+Down' : 'Ctrl+Shift+Down',
+            captureQuestion: 'F9',
         };
     }
 
@@ -310,6 +311,7 @@ export class HelpView extends LitElement {
             ['Toggle Visibility', this.keybinds.toggleVisibility, () => this._onToggleVisibilityTap()],
             ['Click-through', this.keybinds.toggleClickThrough],
             ['Next Step', this.keybinds.nextStep],
+            ['Capture Question (press at start, then at end)', this.keybinds.captureQuestion],
             ['Multi Screenshot Answer (Max 3)', this.keybinds.dualScreenshot],
             ['Finish Multi Screenshot Batch', this.keybinds.dualScreenshotFinish],
             ['Debug Failed Test Screenshot', this.keybinds.debugScreenshot],

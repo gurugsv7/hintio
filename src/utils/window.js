@@ -200,7 +200,35 @@ function getDefaultKeybinds() {
         dockDefault: isMac ? 'Cmd+Shift+T' : 'Ctrl+Shift+T',
         focusTextInput: isMac ? 'Cmd+Shift+Space' : 'Ctrl+Shift+Space',
         submitTextInput: isMac ? 'Cmd+Alt+Enter' : 'Ctrl+Alt+Enter',
+        captureQuestion: 'F9',
     };
+}
+
+let captureShortcutWanted = false;
+let captureShortcutAccelerator = '';
+
+function registerCaptureShortcut() {
+    if (!captureShortcutAccelerator) return;
+    registerGlobalShortcut('captureQuestion', captureShortcutAccelerator, () => {
+        const state = require('./providerRuntime').toggleQuestionCapture();
+        console.log(`Capture question shortcut: ${state.active ? (state.capturing ? 'started' : 'answering') : 'no session'}`);
+    });
+}
+
+/** Takes the capture key while a session is listening and gives it back to other apps afterwards. */
+function setQuestionCaptureShortcut(active) {
+    if (Boolean(active) === captureShortcutWanted) return;
+    captureShortcutWanted = Boolean(active);
+    if (captureShortcutWanted) {
+        registerCaptureShortcut();
+        return;
+    }
+    const accelerator = normalizeAcceleratorForPlatform(captureShortcutAccelerator);
+    try {
+        if (accelerator) globalShortcut.unregister(accelerator);
+    } catch (error) {
+        console.warn('[Shortcuts] Could not release the capture key:', error.message);
+    }
 }
 
 function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer) {
@@ -360,6 +388,12 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer) {
             dispatchRendererShortcut(mainWindow, 'submit-text-input');
         });
     }
+
+    // Capture key: press when a question starts and again when it ends. It is usually a single
+    // key (F9), which a global shortcut takes away from every other app, so it is registered only
+    // while a session is listening (see setQuestionCaptureShortcut).
+    captureShortcutAccelerator = keybinds.captureQuestion || '';
+    if (captureShortcutWanted) registerCaptureShortcut();
 
     // Register dock-left shortcut (switch to coding + dock left)
     if (keybinds.dockLeft) {
@@ -554,4 +588,5 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer) {
 module.exports = {
     createWindow,
     getDefaultKeybinds,
+    setQuestionCaptureShortcut,
 };

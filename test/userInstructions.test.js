@@ -69,3 +69,9 @@ test('a long AI Context plus a resume still fits the 16,000-character session li
     }
     assert.equal(build({ customPrompt: 'Explain code.', resumeText: 'Five years at Acme' }), 'Explain code.\n\n--- Resume ---\nFive years at Acme');
 });
+
+test('answers do not end with unasked-for practice questions', () => {
+    const exam = getSystemPrompt('exam', '');
+    assert.ok(!/offer one practice question/i.test(exam));
+    assert.match(exam, /Do not add practice questions/);
+});

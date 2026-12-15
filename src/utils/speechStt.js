@@ -1,6 +1,8 @@
 // Speech-to-text via Groq Whisper API
 
 let onTranscriptCallback = null;
+// Told when a piece could not be transcribed, so the user is not left on "Listening...".
+let onErrorCallback = null;
 let isStarted = false;
 let groqApiKey = null;
 let managedTranscribe = null;
@@ -15,14 +17,17 @@ let maxUtteranceTimer = null;
 let hasSpeech = false;
 let speechStartedAt = 0;
 let speechChunkCount = 0;
+// When the last chunk of speech arrived: the moment the speaker stopped, for the turn logic.
+let lastSpeechChunkAt = 0;
 let nextTranscriptSeq = 0;
 let nextSeqToEmit = 0;
 let finishedTranscripts = new Map();
 
-// Dead wait between the interviewer going quiet and the audio leaving the
-// machine. Every millisecond here is pure added latency, so it is tuned as low
-// as Whisper tolerates without clipping the end of a sentence.
-const SILENCE_TIMEOUT_MS = 350;
+// Silence before a piece of speech is sent for transcription. The turn logic (turnTaking.js) waits
+// at least a second of silence before answering anyway, so cutting sooner gains nothing. It only
+// splits sentences at a breath, which costs an extra speech request (Groq bills each one as at least
+// 10 seconds of audio) and makes Whisper guess at fragments ("Kofkot" for "Kafka").
+const SILENCE_TIMEOUT_MS = 600;
 
 // Someone three seconds into a long, multi-part question pauses to think, and a
 // 350ms tolerance cuts them off mid-question â€” the transcript splits and the
@@ -31,7 +36,7 @@ const SILENCE_TIMEOUT_MS = 350;
 const LONG_UTTERANCE_MS = 2500;
 const SILENCE_TIMEOUT_LONG_MS = 900;
 
-const MIN_AUDIO_BYTES = 16000 * 2 * 0.2; // 200ms â€” "Why?" and "Big-O?" are real questions
+const MIN_AUDIO_BYTES = 16000 * 2 * 0.3; // 300ms: "Why?" still counts; a cough or a click is not sent
 const MAX_AUDIO_BYTES = 16000 * 2 * 30; // 30s hard cap on buffered audio
 
 // A long question must still be sent even if silence is never detected, which
@@ -51,7 +56,28 @@ let silenceThreshold = DEFAULT_SILENCE_RMS_THRESHOLD;
 let noiseFloorSamples = [];
 let noiseFloorLocked = false;
 
-const STT_TIMEOUT_MS = 15_000;
+// After the first calibration the floor keeps adapting. Background sound that starts later (a
+// video, a fan, a noisy call line) otherwise counts as speech forever: silence is never detected,
+// pieces are only cut every 15 s, and answers arrive late. The quietest 5% of the last 8 s is the
+// background, since people pause for well over 5% of the time.
+const ADAPT_WINDOW_CHUNKS = 80; // 8 s of 100 ms chunks
+const ADAPT_MIN_CHUNKS = 40;
+const ADAPT_EVERY_CHUNKS = 10;
+const ADAPT_PERCENTILE = 0.05;
+let recentRms = [];
+let chunksSinceAdapt = 0;
+
+// Pieces are released in order, so one slow transcription holds up the ones after it. Whisper on
+// Groq takes well under 2 s for a 30 s piece; give up after 12 s.
+const STT_TIMEOUT_MS = 12_000;
+
+function withTimeout(promise, ms) {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Transcription timed out')), ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 
 function computeRMS(buf) {
     const samples = Math.floor(buf.length / 2);
@@ -105,8 +131,10 @@ async function flushAndTranscribe() {
     hasSpeech = false;
 
     const startedAt = speechStartedAt;
+    const timing = { speechStartedAt: startedAt || Date.now(), speechEndedAt: lastSpeechChunkAt || Date.now() };
     const chunkCount = speechChunkCount;
     const transcriptCallback = onTranscriptCallback;
+    const errorCallback = onErrorCallback;
     const requestApiKey = groqApiKey;
     const requestTransport = managedTranscribe;
     const requestLanguage = language;
@@ -134,7 +162,7 @@ async function flushAndTranscribe() {
         formData.append('response_format', 'text');
 
         const response = requestTransport
-            ? new Response(await requestTransport(wavBuffer, requestLanguage))
+            ? new Response(await withTimeout(requestTransport(wavBuffer, requestLanguage), STT_TIMEOUT_MS))
             : await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
                   method: 'POST',
                   headers: { Authorization: `Bearer ${requestApiKey}` },
@@ -149,23 +177,24 @@ async function flushAndTranscribe() {
 
         const text = (await response.text()).trim();
 
-        finishTranscript(seq, text, transcriptCallback);
+        finishTranscript(seq, text, transcriptCallback, timing);
     } catch (err) {
         console.error('[GroqSTT] Transcription error:', err.message);
-        finishTranscript(seq, '', transcriptCallback);
+        finishTranscript(seq, '', transcriptCallback, timing);
+        if (errorCallback) errorCallback(err.message);
     }
 }
 
 // Release finished transcripts strictly in order. A later piece that comes back
 // first waits for the earlier one instead of causing it to be thrown away.
-function finishTranscript(seq, text, transcriptCallback) {
-    finishedTranscripts.set(seq, { text, transcriptCallback });
+function finishTranscript(seq, text, transcriptCallback, timing = {}) {
+    finishedTranscripts.set(seq, { text, transcriptCallback, timing });
     while (finishedTranscripts.has(nextSeqToEmit)) {
         const done = finishedTranscripts.get(nextSeqToEmit);
         finishedTranscripts.delete(nextSeqToEmit);
         if (done.text && done.transcriptCallback) {
             console.log(`[GroqSTT] Transcribed ${done.text.length} chars (seq=${nextSeqToEmit})`);
-            done.transcriptCallback(done.text);
+            done.transcriptCallback(done.text, done.timing);
         }
         nextSeqToEmit++;
     }
@@ -215,7 +244,21 @@ function calibrateNoiseFloor(rms) {
     console.log(`[GroqSTT] Noise floor calibrated: floor=${floor} threshold=${silenceThreshold}`);
 }
 
-function startSpeechSTT(apiKey, lang, onTranscript, transport = null) {
+function adaptNoiseFloor(rms) {
+    recentRms.push(rms);
+    if (recentRms.length > ADAPT_WINDOW_CHUNKS) recentRms.shift();
+    if (!noiseFloorLocked || recentRms.length < ADAPT_MIN_CHUNKS || ++chunksSinceAdapt < ADAPT_EVERY_CHUNKS) return;
+    chunksSinceAdapt = 0;
+    const sorted = [...recentRms].sort((a, b) => a - b);
+    const floor = sorted[Math.floor(sorted.length * ADAPT_PERCENTILE)];
+    const next = Math.max(MIN_SILENCE_RMS_THRESHOLD, Math.min(MAX_SILENCE_RMS_THRESHOLD, Math.round(floor * NOISE_FLOOR_MULTIPLIER)));
+    if (Math.abs(next - silenceThreshold) >= 40) {
+        console.log(`[GroqSTT] Background level changed: floor=${floor} threshold=${silenceThreshold} -> ${next}`);
+        silenceThreshold = next;
+    }
+}
+
+function startSpeechSTT(apiKey, lang, onTranscript, transport = null, onError = null) {
     if (isStarted) stopSpeechSTT();
     managedTranscribe = transport;
 
@@ -227,6 +270,7 @@ function startSpeechSTT(apiKey, lang, onTranscript, transport = null) {
     groqApiKey = apiKey;
     language = lang || 'en-US';
     onTranscriptCallback = onTranscript;
+    onErrorCallback = onError;
     pcmChunks = [];
     pcmLength = 0;
     hasSpeech = false;
@@ -238,6 +282,8 @@ function startSpeechSTT(apiKey, lang, onTranscript, transport = null) {
     silenceThreshold = DEFAULT_SILENCE_RMS_THRESHOLD;
     noiseFloorSamples = [];
     noiseFloorLocked = false;
+    recentRms = [];
+    chunksSinceAdapt = 0;
     isStarted = true;
     console.log('[GroqSTT] Started - Groq Whisper STT, language:', language);
 }
@@ -255,6 +301,7 @@ function pushAudio(base64PcmData) {
         const rms = computeRMS(resampled);
 
         calibrateNoiseFloor(rms);
+        adaptNoiseFloor(rms);
 
         const isSilence = rms < silenceThreshold;
 
@@ -277,6 +324,7 @@ function pushAudio(base64PcmData) {
                 }
             }
             speechChunkCount++;
+            lastSpeechChunkAt = Date.now();
 
             // Clear pending silence flush - speech continues
             if (silenceTimer) {
@@ -323,6 +371,7 @@ function stopSpeechSTT() {
     speechChunkCount = 0;
     isStarted = false;
     onTranscriptCallback = null;
+    onErrorCallback = null;
     managedTranscribe = null;
     groqApiKey = null;
     console.log('[GroqSTT] Stopped');
@@ -337,4 +386,19 @@ function isSpeechPending() {
     return isStarted && (speechStartedAt > 0 || nextSeqToEmit < nextTranscriptSeq);
 }
 
-module.exports = { startSpeechSTT, pushAudio, stopSpeechSTT, isSpeechSTTActive, isSpeechPending };
+/** Someone is talking right now (sound above the background level). */
+function isSpeaking() {
+    return isStarted && speechStartedAt > 0;
+}
+
+/** A piece already spoken is still being transcribed. */
+function isTranscribing() {
+    return isStarted && nextSeqToEmit < nextTranscriptSeq;
+}
+
+/** Send what has been heard so far now, without waiting for a pause (the capture key's second press). */
+function flushNow() {
+    if (isStarted && hasSpeech && pcmLength > 0) void flushAndTranscribe();
+}
+
+module.exports = { startSpeechSTT, pushAudio, stopSpeechSTT, isSpeechSTTActive, isSpeechPending, isSpeaking, isTranscribing, flushNow };
