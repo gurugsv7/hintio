@@ -8,6 +8,15 @@ const cors = {
 };
 const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+// Sessions this instance saw pass the gate in the last minute. For them an answer request starts at
+// OpenAI while the gate runs, and is cancelled if the gate now refuses: the gate's database trip
+// (Mumbai to Singapore) no longer delays the first word. Unknown sessions still wait for the gate.
+const RECENT_OK_MS = 60_000;
+const recentlyOk = new Map<string, number>();
+function rememberOk(sessionHash: string) {
+    recentlyOk.set(sessionHash, Date.now());
+    if (recentlyOk.size > 5000) for (const [k, at] of recentlyOk) if (Date.now() - at > RECENT_OK_MS) recentlyOk.delete(k);
+}
 const hex = (v: ArrayBuffer) => Array.from(new Uint8Array(v), b => b.toString(16).padStart(2, '0')).join('');
 async function hash(v: string) {
     return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
@@ -46,6 +55,7 @@ async function readBounded(req: Request, max: number) {
 }
 // Must match the desktop app's multi-screenshot batch (MAX_DUAL_SCREENSHOT_IMAGES in src/utils/renderer.js).
 const MAX_IMAGES_PER_REQUEST = 3;
+const LIVE_TIER = (Deno.env.get('HINTIO_LIVE_SERVICE_TIER') || '').trim();
 function chatBody(p: Record<string, unknown>, model: string) {
     if (!Array.isArray(p.messages) || !p.messages.length || p.messages.length > 24) throw new Error('invalid_messages');
     let chars = 0;
@@ -93,6 +103,10 @@ function chatBody(p: Record<string, unknown>, model: string) {
         max_completion_tokens: n ?? 600,
         reasoning_effort: p.deeper === true ? 'medium' : p.live === true ? 'none' : 'low',
         store: false,
+        // HINTIO_LIVE_SERVICE_TIER=priority halves the wait for a live answer's first word
+        // (measured 2026-12-15 from Mumbai: ~1.5-1.8 s standard, ~0.57-0.75 s priority) at a higher
+        // per-token price. Live answers only; unset means standard.
+        ...(p.live === true && LIVE_TIER ? { service_tier: LIVE_TIER } : {}),
     };
 }
 function serviceClient() {
@@ -300,14 +314,33 @@ Deno.serve(async (req: Request) => {
         }
         // Every in-session check runs in one database trip (see managed_runtime_gate): the database is in
         // another region, and each separate call used to add 70-600 ms before the AI request.
+        const sessionHash = /^HGW-[a-f0-9]{64}$/.test(credential) ? await hash(credential) : null;
+        const openAiChat = (signal: AbortSignal) =>
+            fetch('https://api.openai.com/v1/chat/completions', {
+                method: 'POST',
+                headers: { Authorization: 'Bearer ' + openai[0], 'Content-Type': 'application/json' },
+                body: JSON.stringify(chatBody(p, model)),
+                signal,
+            });
+        const early = new AbortController();
+        let earlyChat: Promise<Response> | null = null;
+        if (p.operation === 'chat' && openai.length && sessionHash && Date.now() - (recentlyOk.get(sessionHash) || 0) < RECENT_OK_MS) {
+            chatBody(p, model); // bad requests are refused before anything is sent
+            earlyChat = openAiChat(AbortSignal.any([early.signal, AbortSignal.timeout(90_000)]));
+            earlyChat.catch(() => {});
+        }
         const gate = await client.rpc('managed_runtime_gate', {
             p_ip_hash: await hash(ip),
-            p_session_hash: /^HGW-[a-f0-9]{64}$/.test(credential) ? await hash(credential) : null,
+            p_session_hash: sessionHash,
             p_operation: p.operation,
             p_need_speech_key: p.operation === 'transcribe' && !envSpeechKey(),
         });
-        if (gate.error) throw new Error('access');
         const checked = gate.data as { status?: string; speech_key?: string | null } | null;
+        if (gate.error || checked?.status !== 'ok') {
+            early.abort();
+            if (sessionHash) recentlyOk.delete(sessionHash);
+        } else if (sessionHash) rememberOk(sessionHash);
+        if (gate.error) throw new Error('access');
         if (checked?.status === 'ip_limited') return json({ error: 'Too many session requests' }, 429);
         if (checked?.status === 'no_session') return json({ error: 'Session required' }, 401);
         if (checked?.status === 'expired') return json({ error: 'Session expired or access revoked. Start a new session.' }, 403);
@@ -317,13 +350,8 @@ Deno.serve(async (req: Request) => {
         let upstream: Response;
         if (p.operation === 'chat') {
             if (!openai.length) throw new Error('configuration');
-            const body = chatBody(p, model);
-            upstream = await fetch('https://api.openai.com/v1/chat/completions', {
-                method: 'POST',
-                headers: { Authorization: 'Bearer ' + openai[0], 'Content-Type': 'application/json' },
-                body: JSON.stringify(body),
-                signal: AbortSignal.timeout(90_000),
-            });
+            upstream = await (earlyChat ?? openAiChat(AbortSignal.timeout(90_000)));
+            if (!upstream.ok) console.warn(`[chat] openai ${upstream.status}${earlyChat ? ' (started with the gate)' : ''}`);
         } else {
             if (typeof p.audio !== 'string' || p.audio.length > 2_800_000 || !p.audio.length || !/^[A-Za-z0-9+/]+={0,2}$/.test(p.audio))
                 return json({ error: 'Invalid audio' }, 400);
