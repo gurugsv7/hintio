@@ -36,3 +36,11 @@ test('managed speech runs without a company API key and clears on stop', async (
         global.fetch = original;
     }
 });
+
+test('Mandarin is sent to speech services as zh, the code they accept', () => {
+    const { speechLanguage } = require('../src/utils/speechStt');
+    assert.equal(speechLanguage('cmn-CN'), 'zh-CN');
+    assert.equal(speechLanguage('en-IN'), 'en-IN');
+    assert.equal(speechLanguage('ar-XA'), 'ar-XA');
+    assert.equal(speechLanguage(''), 'en-US');
+});

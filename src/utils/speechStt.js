@@ -258,6 +258,13 @@ function adaptNoiseFloor(rms) {
     }
 }
 
+// Settings uses Google-style codes; speech services take ISO 639-1. Mandarin is listed as
+// 'cmn-CN', and 'cmn' is not a code Whisper, Nova or Groq accept: every Mandarin piece failed.
+function speechLanguage(lang) {
+    const code = String(lang || 'en-US');
+    return /^cmn(-|$)/i.test(code) ? code.replace(/^cmn/i, 'zh') : code;
+}
+
 function startSpeechSTT(apiKey, lang, onTranscript, transport = null, onError = null) {
     if (isStarted) stopSpeechSTT();
     managedTranscribe = transport;
@@ -268,7 +275,7 @@ function startSpeechSTT(apiKey, lang, onTranscript, transport = null, onError = 
     }
 
     groqApiKey = apiKey;
-    language = lang || 'en-US';
+    language = speechLanguage(lang);
     onTranscriptCallback = onTranscript;
     onErrorCallback = onError;
     pcmChunks = [];
@@ -401,4 +408,4 @@ function flushNow() {
     if (isStarted && hasSpeech && pcmLength > 0) void flushAndTranscribe();
 }
 
-module.exports = { startSpeechSTT, pushAudio, stopSpeechSTT, isSpeechSTTActive, isSpeechPending, isSpeaking, isTranscribing, flushNow };
+module.exports = { startSpeechSTT, pushAudio, stopSpeechSTT, isSpeechSTTActive, isSpeechPending, isSpeaking, isTranscribing, flushNow, speechLanguage };

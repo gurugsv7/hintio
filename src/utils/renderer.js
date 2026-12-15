@@ -216,6 +216,13 @@ async function initializeGemini(profile = 'interview', language = 'en-US') {
 function parseAccessTokenErrorMessage(errorText = '') {
     const normalized = String(errorText || '').toLowerCase();
     if (normalized.includes('update required')) return 'Update required. Open Updates to install a supported Hintio version.';
+    // The gateway gives one answer for a mistyped, expired or used-up key ("Invalid, expired or exhausted
+    // access"). Matching "exhausted" below told people with a typo that their usage limit was reached.
+    if (normalized.includes('invalid, expired or exhausted')) return 'Access token is invalid, expired or used up.';
+    if (normalized === 'access denied') return 'Access token is invalid. Check that it was copied in full.';
+    if (/fetch failed|network|enotfound|econnrefused|econnreset|timed out|timeout|aborted/.test(normalized)) {
+        return 'Could not reach Hintio. Check your internet connection and try again.';
+    }
     if (normalized.includes('usage limit') || normalized.includes('interviews used') || normalized.includes('exhausted')) {
         return 'Access token usage limit reached.';
     }

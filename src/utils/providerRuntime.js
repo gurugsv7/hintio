@@ -50,6 +50,16 @@ let isGeminiResponseInFlight = false;
 let pendingInterviewerTranscript = '';
 // Set when the queued transcript continues the question already being answered.
 let pendingReplacesLast = false;
+// Whether the question being answered has an answer of its own on screen yet. A continuation may
+// only write over that answer: if the first attempt failed before showing anything, writing over
+// "the last answer" would replace the previous question's answer.
+let currentQuestionShown = false;
+// A typed question that arrived while an answer was still being written: answered next, never dropped.
+let pendingTypedMessage = '';
+// Live answers start writing at once (no reasoning), so this long without a single byte mid-answer
+// means the connection is dead, not slow. Screenshot answers reason first and may pause far longer.
+const LIVE_ANSWER_IDLE_MS = 20_000;
+const SCREENSHOT_ANSWER_IDLE_MS = 90_000;
 // Whose audio is captured: 'speaker_only' (the default), 'mic_only', 'both' or 'none'.
 let currentAudioMode = 'speaker_only';
 let trialSessionTimeoutHandle = null;
@@ -323,6 +333,7 @@ function startThreeUsageSessionTimeout() {
     trialSessionTimeoutHandle = setTimeout(async () => {
         isTrialSessionTimedOut = true;
         pendingInterviewerTranscript = '';
+        pendingTypedMessage = '';
         turnTaker.reset();
         notifyListening(false);
         isGeminiResponseInFlight = false;
@@ -348,6 +359,8 @@ function initializeNewSession(profile = null, customPrompt = null, language = ''
     screenAnalysisHistory = [];
     groqConversationHistory = [];
     pendingInterviewerTranscript = '';
+    pendingTypedMessage = '';
+    currentQuestionShown = false;
     clearTrialSessionTimeout();
     currentProfile = normalizeProfile(profile);
     currentCustomPrompt = customPrompt;
@@ -650,6 +663,13 @@ const SPOKEN_TURN_ROLES = `Who is speaking: the user's message is a live transcr
 
 async function sendToGemini(transcription, options = {}) {
     if (isGeminiResponseInFlight) {
+        if (!options.spoken && transcription?.trim()) {
+            // Typed by the user: it used to be dropped here while the app still reported it as sent.
+            pendingTypedMessage = transcription;
+            console.log('[TurnGate] Typed question queued behind the answer in flight');
+            sendToRenderer('update-status', 'Your question is next, finishing the current answer');
+            return;
+        }
         console.log('[TurnGate] Gemini response already in flight, skipping transcript');
         return;
     }
@@ -672,6 +692,8 @@ async function sendToGemini(transcription, options = {}) {
     console.log(`[LLM] Dispatching ${transcription.length} transcript chars via ${llmProviders[0].provider.label}:${llmProviders[0].model}`);
 
     isGeminiResponseInFlight = true;
+    // A new question has nothing on screen yet, even if its request hangs before any reply.
+    if (!options.replaceLast) currentQuestionShown = false;
 
     groqConversationHistory.push({
         role: 'user',
@@ -762,21 +784,26 @@ async function sendToGemini(transcription, options = {}) {
         let fullText = '';
         // A continuation writes over the answer already on screen, so the very
         // first token is an update rather than a new response.
-        let isFirst = !options.replaceLast;
+        let isFirst = !(options.replaceLast && currentQuestionShown);
         let lastDisplayed = '';
 
-        await consumeOpenAIStream(response.body, token => {
-            if (!firstTokenAt) firstTokenAt = Date.now();
-            fullText += token;
-            // Only pay for the strip when a tag could actually be present â€”
-            // this runs on every token over the whole accumulated answer.
-            const displayText = fullText.includes('<') ? stripThinkingTags(fullText) : fullText;
-            if (displayText) {
-                sendToRenderer(isFirst ? 'new-response' : 'update-response', displayText);
-                lastDisplayed = displayText;
-                isFirst = false;
-            }
-        });
+        await consumeOpenAIStream(
+            response.body,
+            token => {
+                if (!firstTokenAt) firstTokenAt = Date.now();
+                fullText += token;
+                // Only pay for the strip when a tag could actually be present â€”
+                // this runs on every token over the whole accumulated answer.
+                const displayText = fullText.includes('<') ? stripThinkingTags(fullText) : fullText;
+                if (displayText) {
+                    sendToRenderer(isFirst ? 'new-response' : 'update-response', displayText);
+                    lastDisplayed = displayText;
+                    isFirst = false;
+                    currentQuestionShown = true;
+                }
+            },
+            { idleTimeoutMs: LIVE_ANSWER_IDLE_MS }
+        );
 
         const cleanedResponse = stripThinkingTags(fullText);
 
@@ -797,6 +824,7 @@ async function sendToGemini(transcription, options = {}) {
         if (interviewResponse && interviewResponse !== lastDisplayed) {
             sendToRenderer(isFirst ? 'new-response' : 'update-response', interviewResponse);
             isFirst = false;
+            currentQuestionShown = true;
         }
 
         const inputChars = systemPromptChars + historyChars;
@@ -839,10 +867,19 @@ async function sendToGemini(transcription, options = {}) {
             historyChars,
             isInterview,
         });
-        sendToRenderer('update-status', 'LLM error: ' + error.message);
+        sendToRenderer(
+            'update-status',
+            error?.code === 'STREAM_STALLED' ? 'The answer stopped arriving (connection stalled). Listening again' : 'LLM error: ' + error.message
+        );
     } finally {
         isGeminiResponseInFlight = false;
-        if (pendingInterviewerTranscript) {
+        if (pendingTypedMessage) {
+            const typed = pendingTypedMessage;
+            pendingTypedMessage = '';
+            console.log('[TurnGate] Answering the queued typed question');
+            sendToRenderer('update-status', 'Processing...');
+            sendToGemini(typed);
+        } else if (pendingInterviewerTranscript) {
             const queuedTranscript = pendingInterviewerTranscript;
             const queuedReplaces = pendingReplacesLast;
             pendingInterviewerTranscript = '';
@@ -1010,11 +1047,16 @@ ${String(prompt || '')}${screenSettingsLine(describeSpokenLanguage(currentLangua
 
         console.log(`[VISION] Receiving response from ${usedProvider}:${usedModel}...`);
 
-        await consumeOpenAIStream(response.body, token => {
-            fullText += token;
-            sendToRenderer(isFirst ? 'new-response' : 'update-response', formatInterviewAnswer(fullText, getQuestionShape('coding')));
-            isFirst = false;
-        });
+        await consumeOpenAIStream(
+            response.body,
+            token => {
+                fullText += token;
+                sendToRenderer(isFirst ? 'new-response' : 'update-response', formatInterviewAnswer(fullText, getQuestionShape('coding')));
+                isFirst = false;
+                currentQuestionShown = false; // the screen now ends with this answer, not the spoken one
+            },
+            { idleTimeoutMs: SCREENSHOT_ANSWER_IDLE_MS }
+        );
 
         console.log(`[VISION] Response complete: ${fullText.length} chars`);
 
@@ -1354,8 +1396,6 @@ function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}
 
             const safePrompt = ensureStringWithinLimit(prompt || '', 16_000, 'Image prompt');
             const safeMode = ensureStringWithinLimit(mode || '', 32, 'Image mode');
-
-            process.stdout.write('!');
 
             if (!hasLlmKey()) {
                 return { success: false, error: 'Gemini API key is not configured' };

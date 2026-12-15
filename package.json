@@ -23,7 +23,10 @@
         "verify:store": "node scripts/verify-store-package.js",
         "test:store-ui": "node scripts/store-ui-qa.js",
         "prepare:store-listing": "node scripts/prepare-store-listing.js",
-        "test:billing-ui": "node scripts/billing-ui-qa.js"
+        "test:billing-ui": "node scripts/billing-ui-qa.js",
+        "audit": "node audit/run.js",
+        "audit:offline": "node audit/run.js --offline",
+        "audit:full": "node audit/run.js --full-speech"
     },
     "keywords": [
         "Hintio",

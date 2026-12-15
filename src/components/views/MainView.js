@@ -373,8 +373,16 @@ export class MainView extends LitElement {
         this._tokenErrorMessage = message;
         const normalized = String(message || '').toLowerCase();
         this._showUpgradeDialog =
-            normalized.includes('usage limit reached') || normalized.includes('interviews used') || normalized.includes('exhausted');
+            normalized.includes('usage limit reached') ||
+            normalized.includes('interviews used') ||
+            normalized.includes('exhausted') ||
+            normalized.includes('used up');
         this.requestUpdate();
+    }
+
+    // The server cannot tell a mistyped key from an expired or used-up one.
+    _keyMayBeMistyped() {
+        return String(this._tokenErrorMessage || '').includes('used up');
     }
 
     render() {
@@ -399,6 +407,13 @@ export class MainView extends LitElement {
                         aria-describedby="access-token-help"
                         .value=${this._token}
                         @input=${e => this._saveToken(e.target.value)}
+                        @keydown=${e => {
+                            // Paste the key, press Enter. Ctrl+Enter is handled for the whole window.
+                            if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.isComposing) {
+                                e.preventDefault();
+                                this._handleStart();
+                            }
+                        }}
                         class=${this._tokenErrorMessage ? 'error' : ''}
                     />
                     <div class="hint" id="access-token-help">
@@ -431,9 +446,12 @@ export class MainView extends LitElement {
                     ? html`
                           <div class="modal-backdrop">
                               <div class="modal-card">
-                                  <h2 class="modal-title">Upgrade Required</h2>
+                                  <h2 class="modal-title">${this._keyMayBeMistyped() ? 'Key not accepted' : 'Upgrade Required'}</h2>
                                   <p class="modal-text">
-                                      This key is no longer valid. Email
+                                      ${this._keyMayBeMistyped()
+                                          ? 'Check that the key was copied in full. If it was, it has expired or its sessions are used up.'
+                                          : 'This key is no longer valid.'}
+                                      Email
                                       <a
                                           class="contact-number"
                                           href=${SUPPORT_EMAIL_URL}

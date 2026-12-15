@@ -238,6 +238,7 @@ export class AICustomizeView extends LitElement {
                                     class="control"
                                     type="text"
                                     placeholder="e.g. Backend engineering"
+                                    maxlength="200"
                                     aria-describedby="domain-help"
                                     .value=${this._domain}
                                     @input=${e => this._saveDomain(e.target.value)}
