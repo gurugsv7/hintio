@@ -1,11 +1,14 @@
 const config = require('./supabaseConfig');
+const { version } = require('../../package.json');
+// The gateway puts the app version on its error reports; the audit suite marks its runs so their errors are stored, not sent.
+const reportHeaders = { 'X-Hintio-Version': version, ...(process.env.HINTIO_AUDIT_RUN === '1' ? { 'X-Hintio-Audit': '1' } : {}) };
 async function gatewayRequest(credential, payload, timeoutMs = 90000) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
         return await fetch(config.url.replace(/\/$/, '') + '/functions/v1/managed-runtime', {
             method: 'POST',
-            headers: { Authorization: 'Bearer ' + credential, apikey: config.anonKey, 'Content-Type': 'application/json' },
+            headers: { Authorization: 'Bearer ' + credential, apikey: config.anonKey, 'Content-Type': 'application/json', ...reportHeaders },
             body: JSON.stringify(payload),
             signal: controller.signal,
         });

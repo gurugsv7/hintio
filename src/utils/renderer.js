@@ -184,6 +184,11 @@ async function initializeGemini(profile = 'interview', language = 'en-US') {
 
     const preflight = await getProviderSecrets(accessToken.trim(), { consume: false });
     if (!preflight?.success) {
+        const refused = /invalid|expired|exhausted|denied|too many|required/i.test(String(preflight?.error || ''));
+        reportRendererError(refused ? 'key_check_refused' : 'key_check_failed', refused ? 'Access key refused before the session' : 'Access key could not be checked', {
+            message: String(preflight?.error || ''),
+            severity: refused ? 'warning' : 'error',
+        });
         currentSessionLimitMs = null;
         lastInitErrorMessage = parseAccessTokenErrorMessage(preflight?.error);
         hintio.setStatus(lastInitErrorMessage);
@@ -373,6 +378,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
                     setupLinuxMicProcessing(micStream);
                 } catch (micError) {
                     console.warn('Failed to get microphone access on macOS:', micError);
+                    reportMicError(micError, 'mac');
                 }
             }
         } else if (isLinux) {
@@ -400,6 +406,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
                 if (captureSpeakers) setupLinuxSystemAudioProcessing();
             } catch (systemAudioError) {
                 console.warn('System audio via getDisplayMedia failed, trying screen-only capture:', systemAudioError);
+                reportRendererError('linux_speaker_audio_failed', 'Linux speaker audio capture failed; screen only', { error: systemAudioError, severity: 'warning' });
 
                 // Fallback to screen-only capture
                 mediaStream = await navigator.mediaDevices.getDisplayMedia({
@@ -433,6 +440,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
                     setupLinuxMicProcessing(micStream);
                 } catch (micError) {
                     console.warn('Failed to get microphone access on Linux:', micError);
+                    reportMicError(micError, 'linux');
                     // Continue without microphone if permission denied
                 }
             }
@@ -477,6 +485,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
                     setupLinuxMicProcessing(micStream);
                 } catch (micError) {
                     console.warn('Failed to get microphone access on Windows:', micError);
+                    reportMicError(micError, 'windows');
                 }
             }
         }
@@ -491,6 +500,10 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
         console.log('Manual mode enabled - screenshots will be captured on demand only');
     } catch (err) {
         console.error('Error starting capture:', err);
+        reportRendererError(err?.name === 'NotAllowedError' ? 'capture_denied' : 'capture_failed', 'Screen and speaker capture could not start', {
+            error: err,
+            severity: err?.name === 'NotAllowedError' ? 'error' : 'critical',
+        });
         hintio.setStatus('error');
     }
 }
@@ -626,6 +639,7 @@ async function captureScreenshot(imageQuality = 'medium', isManual = false) {
     // Check if video is ready
     if (hiddenVideo.readyState < 2) {
         console.warn('Video not ready yet, skipping screenshot');
+        reportRendererError('screenshot_video_not_ready', 'Screenshot skipped: screen capture was not ready', { severity: 'warning' });
         return;
     }
 
@@ -661,6 +675,7 @@ async function captureScreenshot(imageQuality = 'medium', isManual = false) {
         async blob => {
             if (!blob) {
                 console.error('Failed to create blob from canvas');
+                reportRendererError('screenshot_encode_failed', 'Screenshot could not be encoded');
                 return;
             }
 
@@ -671,6 +686,7 @@ async function captureScreenshot(imageQuality = 'medium', isManual = false) {
                 // Validate base64 data
                 if (!base64data || base64data.length < 100) {
                     console.error('Invalid base64 data generated');
+                    reportRendererError('screenshot_encode_failed', 'Screenshot could not be encoded');
                     return;
                 }
 
@@ -682,6 +698,7 @@ async function captureScreenshot(imageQuality = 'medium', isManual = false) {
                     console.log(`Image sent successfully (${offscreenCanvas.width}x${offscreenCanvas.height})`);
                 } else {
                     console.error('Failed to send image:', result.error);
+                    reportRendererError('screenshot_send_failed', 'Screenshot could not be sent', { message: String(result.error || '') });
                 }
             };
             reader.readAsDataURL(blob);
@@ -876,11 +893,13 @@ async function requestImageAnalysis(statusText, payload, errorLabel = 'Error') {
         const result = await ipcRenderer.invoke('send-image-content', payload);
         if (!result?.success) {
             console.error('Image analysis failed:', result?.error);
+            reportRendererError('screenshot_answer_refused', 'Screenshot answer was refused', { message: String(result?.error || '') });
             hintio.addNewResponse(`${errorLabel}: ${result?.error || 'Unknown error'}`);
         }
         return result || { success: false };
     } catch (error) {
         console.error('Image analysis failed:', error);
+        reportRendererError('screenshot_answer_failed', 'Screenshot answer failed', { error });
         hintio.addNewResponse(`${errorLabel}: ${error.message}`);
         return { success: false, error: error.message };
     } finally {
@@ -915,6 +934,7 @@ async function captureFrameToBase64(imageQuality = null) {
 
     if (!mediaStream) {
         console.error('No media stream available');
+        reportRendererError('screen_stream_missing', 'Screen capture stream missing', { severity: 'warning' });
         return null;
     }
 
@@ -938,6 +958,7 @@ async function captureFrameToBase64(imageQuality = null) {
 
     if (hiddenVideo.readyState < 2) {
         console.warn('Video not ready yet, skipping screenshot');
+        reportRendererError('screenshot_video_not_ready', 'Screenshot skipped: screen capture was not ready', { severity: 'warning' });
         return null;
     }
 
@@ -974,6 +995,7 @@ async function captureFrameToBase64(imageQuality = null) {
             blob => {
                 if (!blob) {
                     console.error('Failed to create blob from canvas');
+                    reportRendererError('screenshot_encode_failed', 'Screenshot could not be encoded');
                     return resolve(null);
                 }
 
@@ -991,6 +1013,7 @@ async function captureFrameToBase64(imageQuality = null) {
 
     if (!base64data || base64data.length < 100) {
         console.error('Invalid base64 data generated');
+        reportRendererError('screenshot_encode_failed', 'Screenshot could not be encoded');
         return null;
     }
 
@@ -998,12 +1021,40 @@ async function captureFrameToBase64(imageQuality = null) {
     return base64data;
 }
 
-// Reports that an error happened and its type only. Messages and stacks can contain private text, so they stay local.
+// Sends an error to the owner (main process: utils/errorReports.js, only while analytics is on). Codes and
+// titles are fixed here; messages are error texts, cleaned again in the main process and on the server.
+function reportRendererError(code, title, { error, message, severity, where } = {}) {
+    try {
+        const text = message !== undefined ? message : error === undefined ? undefined : error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+        const stack = error instanceof Error && error.stack ? error.stack.split('\n').slice(1, 7).join('\n') : undefined;
+        ipcRenderer?.invoke('errors:report', { code, title, severity, where, message: text, stack })?.catch(() => {});
+    } catch {
+        // Reporting must never interrupt the app.
+    }
+}
+
+function reportMicError(error, platform) {
+    const denied = error?.name === 'NotAllowedError';
+    reportRendererError(denied ? 'mic_denied' : 'mic_failed', denied ? 'Microphone permission denied' : 'Microphone could not be opened', {
+        error,
+        where: platform,
+        severity: denied ? 'warning' : 'error',
+    });
+}
+
+// PostHog gets the error type only; the owner's report also carries the cleaned message and stack lines.
 if (typeof window !== 'undefined' && window.addEventListener) {
     const reportError = (kind, error) =>
         ipcRenderer?.invoke('analytics:track', 'app_error', { kind, error_type: String(error?.name || 'Error') })?.catch(() => {});
-    window.addEventListener('error', event => reportError('renderer', event.error));
-    window.addEventListener('unhandledrejection', event => reportError('promise', event.reason));
+    window.addEventListener('error', event => {
+        reportError('renderer', event.error);
+        const file = typeof event.filename === 'string' ? event.filename.split(/[\\/]/).pop() : '';
+        reportRendererError('window_error', 'App window script error', { error: event.error ?? event.message, where: file ? `${file}:${event.lineno}` : undefined });
+    });
+    window.addEventListener('unhandledrejection', event => {
+        reportError('promise', event.reason);
+        reportRendererError('window_promise_failed', 'App window: a promise failed without being handled', { error: event.reason });
+    });
 }
 
 function recordScreenshotUsage(feature) {
@@ -1017,6 +1068,7 @@ async function captureManualScreenshot(imageQuality = null) {
     const base64data = await captureFrameToBase64(imageQuality);
     if (!base64data) {
         hintio.setStatus('Screenshot capture failed');
+        reportRendererError('screenshot_capture_failed', 'Screenshot could not be captured');
         return;
     }
 
@@ -1180,10 +1232,12 @@ async function sendTextMessage(text) {
             console.log('Text message sent successfully');
         } else {
             console.error('Failed to send text message:', result.error);
+            reportRendererError('typed_question_refused', 'Typed question was refused', { message: String(result.error || '') });
         }
         return result;
     } catch (error) {
         console.error('Error sending text message:', error);
+        reportRendererError('typed_question_failed', 'Typed question could not be sent', { error });
         return { success: false, error: error.message };
     }
 }
@@ -1193,6 +1247,7 @@ async function saveTextFile(text, defaultName = 'session-export.txt') {
         return await ipcRenderer.invoke('save-text-file', { text, defaultName });
     } catch (error) {
         console.error('Error invoking save-text-file:', error);
+        reportRendererError('save_file_failed', 'Text file could not be saved', { error, severity: 'warning' });
         return { success: false, error: error.message };
     }
 }
@@ -1205,6 +1260,7 @@ ipcRenderer.on('save-conversation-turn', async (event, data) => {
         console.log('Conversation session saved:', data.sessionId);
     } catch (error) {
         console.error('Error saving conversation session:', error);
+        reportRendererError('history_save_failed', 'Conversation was not saved to history', { error, severity: 'warning' });
     }
 });
 
@@ -1218,6 +1274,7 @@ ipcRenderer.on('save-session-context', async (event, data) => {
         console.log('Session context saved:', data.sessionId, 'profile:', data.profile);
     } catch (error) {
         console.error('Error saving session context:', error);
+        reportRendererError('history_save_failed', 'Session context was not saved to history', { error, severity: 'warning' });
     }
 });
 
@@ -1233,6 +1290,7 @@ ipcRenderer.on('save-screen-analysis', async (event, data) => {
         console.log('Screen analysis saved:', data.sessionId);
     } catch (error) {
         console.error('Error saving screen analysis:', error);
+        reportRendererError('history_save_failed', 'Screen analysis was not saved to history', { error, severity: 'warning' });
     }
 });
 

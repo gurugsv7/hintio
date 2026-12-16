@@ -12,12 +12,19 @@ const { refreshWindowsIcon } = require('./utils/windowsIcon');
 const path = require('path');
 const fs = require('fs');
 const { createWindow, setQuestionCaptureShortcut } = require('./utils/window');
-const { setupProviderRuntimeIpcHandlers, stopMacOSAudioCapture, sendToRenderer, clearRuntimeProviderSecrets } = require('./utils/providerRuntime');
+const {
+    setupProviderRuntimeIpcHandlers,
+    stopMacOSAudioCapture,
+    sendToRenderer,
+    clearRuntimeProviderSecrets,
+    getGatewaySessionToken,
+} = require('./utils/providerRuntime');
 const storage = require('./storage');
 const { createUsageAnalytics, forgetInstallId, getInstallId } = require('./utils/usageAnalytics');
 const { createPostHog } = require('./utils/posthog');
 const posthogConfig = require('./utils/posthogConfig');
 const { url: supabaseUrl } = require('./utils/supabaseConfig');
+const { configureErrorReports, reportAppError, reportFromRenderer } = require('./utils/errorReports');
 let recordUsage = null;
 let posthog = null;
 let analyticsFlushedOnQuit = false;
@@ -39,6 +46,29 @@ if (!hasSingleInstanceLock) {
         mainWindow.focus();
     });
 }
+
+// Crashes and failures anywhere in the main process reach the owner (see utils/errorReports.js). The monitor
+// only observes: Electron's own handling of an uncaught exception is unchanged.
+process.on('uncaughtExceptionMonitor', (error, origin) => {
+    void reportAppError('main_crash', 'App crashed in the main process', { error, severity: 'critical', where: origin });
+});
+process.on('unhandledRejection', reason => {
+    console.error('[Hintio] Unhandled promise rejection:', reason);
+    void reportAppError('main_unhandled_rejection', 'App main process: a promise failed without being handled', { error: reason });
+});
+app.on('render-process-gone', (_event, _contents, details) => {
+    if (details.reason === 'clean-exit') return;
+    void reportAppError(`renderer_gone:${details.reason}`, `App window crashed (${details.reason})`, {
+        message: `exit code ${details.exitCode}`,
+        severity: 'critical',
+    });
+});
+app.on('child-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit' || details.reason === 'killed') return;
+    void reportAppError(`process_gone:${details.type}:${details.reason}`, `App ${details.type} process stopped (${details.reason})`, {
+        message: [details.name, details.serviceName, `exit code ${details.exitCode}`].filter(Boolean).join(' · '),
+    });
+});
 
 const IPC_RATE_POLICIES = {
     historyRead: {
@@ -74,9 +104,16 @@ function createMainWindow() {
             if (windowsIcon) app.setAppUserModelId(windowsIcon.appId);
         } catch (error) {
             console.warn('[Hintio] Windows icon refresh failed:', error.message);
+            void reportAppError('windows_icon_failed', 'Windows icon refresh failed', { error, severity: 'warning' });
         }
     }
     mainWindow = createWindow(sendToRenderer);
+    const contents = mainWindow.webContents;
+    contents.on('unresponsive', () => void reportAppError('window_unresponsive', 'App window stopped responding'));
+    contents.on('preload-error', (_event, _path, error) => void reportAppError('preload_failed', 'App window bridge failed to load', { error, severity: 'critical' }));
+    contents.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
+        if (isMainFrame && code !== -3) void reportAppError('window_load_failed', 'App window failed to load', { message: `${code} ${description}`, severity: 'critical' });
+    });
     if (windowsIcon) {
         mainWindow.setAppDetails({ appId: windowsIcon.appId, appIconPath: windowsIcon.iconPath, appIconIndex: 0 });
     }
@@ -90,7 +127,11 @@ function setupUpdateNotices() {
         cachePath: path.join(app.getPath('userData'), 'updates', 'policy-cache.json'),
         minimumVersion: require('../update-policy.json').minimumSupportedVersion,
         includePreviews: require('../package.json').hintioUpdateChannel === 'preview',
-        notify: state => sendToRenderer('updates:state', state),
+        notify: state => {
+            if (state?.phase === 'error')
+                void reportAppError('update_check_failed', 'Update check failed', { message: String(state.error || ''), severity: 'warning' });
+            sendToRenderer('updates:state', state);
+        },
         openExternal: url => shell.openExternal(url),
     });
     ipcMain.handle('updates:get-state', () => updateService.getState());
@@ -158,7 +199,22 @@ app.whenReady().then(async () => {
         // Chromium's network stack: uses system proxy settings and connects faster than Node's fetch here.
         fetchImpl: (url, init) => net.fetch(url, init),
     });
+    // Local storage could not be opened before this point, so whether reports are allowed is unknown: those
+    // failures (the dialogs above) are not reported.
+    configureErrorReports({
+        endpoint: app.isPackaged ? `${supabaseUrl.replace(/\/$/, '')}/functions/v1/report-error` : process.env.HINTIO_ERROR_REPORT_URL,
+        isEnabled: () => storage.getPreferences().usageAnalytics === true,
+        getInstallId: () => getInstallId(storage.getConfigDir()),
+        getSession: getGatewaySessionToken,
+        version: app.getVersion(),
+        distribution: isStoreDistribution(app) ? 'store' : 'installer',
+        audit: process.env.HINTIO_AUDIT_RUN === '1',
+        fetchImpl: (url, init) => net.fetch(url, init),
+    });
     const fromMainWindow = event => event.sender === mainWindow?.webContents && event.senderFrame === event.sender.mainFrame;
+    ipcMain.handle('errors:report', async (event, input) => {
+        if (fromMainWindow(event)) await reportFromRenderer(input);
+    });
     ipcMain.handle('analytics:record', (event, name, value) => {
         if (!fromMainWindow(event)) return;
         void recordUsage(name, value);

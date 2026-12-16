@@ -19,6 +19,19 @@ async function run(audit, ctx) {
     gw.state.validKeys.add(KEY + '-2');
     const rt = loadRuntime({ supabaseUrl: gw.url, logFile: ctx.logFile });
     const { observer } = rt;
+    // Error reports the owner would get on Telegram, captured instead of sent (see src/utils/errorReports.js).
+    const reports = [];
+    require(path.join(root, 'src', 'utils', 'errorReports')).configureErrorReports({
+        endpoint: 'http://127.0.0.1:9/functions/v1/report-error',
+        isEnabled: () => true,
+        getSession: () => rt.runtime.getGatewaySessionToken(),
+        version: 'audit',
+        distribution: 'audit',
+        fetchImpl: async (_url, init) => {
+            reports.push(JSON.parse(init.body));
+            return { ok: true };
+        },
+    });
     const clip = (id, extra = {}) => {
         const q = questions.find(x => x.id === id);
         const built = speech.buildClip({ ...q, leadMs: 400, tailMs: 2200, ...extra });
@@ -410,6 +423,19 @@ async function run(audit, ctx) {
             const r = await startSession(KEY + '-2');
             assert(r.success === false, 'started without a gateway');
             return r.error;
+        });
+
+        await audit.check('every failure the user saw reached the owner, with no transcript or key in it', () => {
+            const codes = [...new Set(reports.map(r => r.code))];
+            const missing = ['speech_busy', 'speech_failed', 'answer_stalled', 'session_start_failed'].filter(code => !codes.includes(code));
+            assert(!missing.length, `not reported: ${missing.join(', ')} (reported: ${codes.join(', ')})`);
+            const text = JSON.stringify(reports);
+            // The session token travels in its own field (the server hashes it); it must never appear in a message.
+            const leaks = ['closure', 'After ', KEY].filter(s => text.includes(s));
+            if (reports.some(r => `${r.message || ''}${r.stack || ''}`.includes('HGW-'))) leaks.push('a session token');
+            assert(!leaks.length, `report contains ${leaks.join(', ')}`);
+            assert(reports.every(r => r.source === 'desktop' && r.appVersion === 'audit' && r.title), 'a report is missing its source, version or title');
+            return `${reports.length} reports: ${codes.join(', ')}`;
         });
 
         await audit.check('no programming errors in the app log', () => {

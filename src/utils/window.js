@@ -2,6 +2,7 @@ const { BrowserWindow, globalShortcut, ipcMain, screen, shell } = require('elect
 const os = require('node:os');
 const path = require('node:path');
 const storage = require('../storage');
+const { reportAppError } = require('./errorReports');
 
 let mouseEventsIgnored = false;
 let currentView = 'main';
@@ -32,6 +33,11 @@ function registerGlobalShortcut(action, keybind, handler) {
         const success = globalShortcut.register(accelerator, handler);
         if (!success) {
             console.error(`[Shortcuts] Failed to register ${action}: ${accelerator} (conflict or invalid accelerator)`);
+            // Another app holds the key: the shortcut silently does nothing for this user.
+            void reportAppError(`shortcut_taken:${action}`.toLowerCase().replace(/[^a-z0-9_.:-]/g, '-'), `Shortcut could not be registered: ${action}`, {
+                message: accelerator,
+                severity: 'warning',
+            });
             return false;
         }
 
@@ -39,6 +45,7 @@ function registerGlobalShortcut(action, keybind, handler) {
         return true;
     } catch (error) {
         console.error(`Failed to register ${action} (${accelerator}):`, error);
+        void reportAppError('shortcut_failed', `Shortcut registration failed: ${action}`, { error, severity: 'warning' });
         return false;
     }
 }

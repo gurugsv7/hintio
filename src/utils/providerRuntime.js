@@ -19,6 +19,7 @@ let pendingGatewayRequest = null;
 const speechStt = require('./speechStt');
 const { enforceIpcRateLimit, enforceNamedRateLimit, ensureStringWithinLimit, hashValue } = require('./abuseProtection');
 const { consumeOpenAIStream } = require('./sseParser');
+const { reportAppError } = require('./errorReports');
 const { formatSpokenInterviewAnswer } = require('./answerFormatting');
 const { splitUserContext, userInstructionsBlock, userInstructionsReminder, screenSettingsLine } = require('./userInstructions');
 const { LlmKeyPool, parseApiKeys } = require('./llmKeyPool');
@@ -130,9 +131,12 @@ const micMixer = createMicMixer({ push: data => speechStt.pushAudio(data) });
 let lastSpeechError = { status: '', at: 0 };
 
 function reportSpeechError(message) {
-    const status = /busy/i.test(message)
-        ? 'Speech service is busy — some words may be missed'
-        : 'Could not transcribe speech — check your connection';
+    const busy = /busy/i.test(message);
+    const status = busy ? 'Speech service is busy — some words may be missed' : 'Could not transcribe speech — check your connection';
+    void reportAppError(busy ? 'speech_busy' : 'speech_failed', busy ? 'Speech service busy: words were missed' : 'Speech could not be transcribed', {
+        message,
+        severity: busy ? 'warning' : 'error',
+    });
     lastSpeechError = { status, at: Date.now() };
     sendToRenderer('update-status', status);
 }
@@ -312,6 +316,11 @@ let systemAudioProc = null;
 // top of a newer answer.
 let currentAnswerSeq = 0;
 
+// The live gateway session token, sent with error reports so the server can name the licence (it hashes it).
+function getGatewaySessionToken() {
+    return runtimeProviderSecrets?.gatewayToken || null;
+}
+
 function sendToRenderer(channel, data) {
     if (channel === 'new-response') currentAnswerSeq++;
     const windows = BrowserWindow.getAllWindows();
@@ -344,6 +353,7 @@ function startThreeUsageSessionTimeout() {
             }
         } catch (error) {
             console.warn('Failed stopping STT on timeout:', error.message);
+            void reportAppError('stt_stop_failed', 'Listening did not stop at the session time limit', { error, severity: 'warning' });
         }
 
         sendToRenderer('new-response', 'User timedout');
@@ -511,6 +521,7 @@ async function schedulePostAnswerSelfHeal({ transcription, response, persistType
             }
         } catch (error) {
             console.warn('Post-answer self-heal skipped:', error.message);
+            void reportAppError('self_heal_failed', 'Answer check after the answer failed', { error, severity: 'warning' });
         }
     }, 1000);
 }
@@ -645,6 +656,7 @@ async function verifyCodeAnswer(transcription, draftResponse) {
         return verified || draftResponse;
     } catch (error) {
         console.warn('Code verifier failed; using original response:', error.message);
+        void reportAppError('code_verifier_failed', 'Code check failed; the original answer was kept', { error, severity: 'warning' });
     }
 
     return draftResponse;
@@ -771,6 +783,12 @@ async function sendToGemini(transcription, options = {}) {
         if (!response.ok) {
             const errorText = await response.text();
             console.error('LLM API error:', response.status, errorText);
+            void reportAppError(`answer_http_${response.status}`, `Live answer request failed (${response.status})`, {
+                message: errorText,
+                status: response.status,
+                // The gateway reports its own provider failures; the app's copy shows the user was affected.
+                severity: response.status >= 500 ? 'error' : 'warning',
+            });
             logLatencyError('LLM', requestStartedAt, {
                 status: response.status,
                 promptChars: systemPromptChars,
@@ -861,6 +879,11 @@ async function sendToGemini(transcription, options = {}) {
         sendToRenderer('update-status', 'Listening...');
     } catch (error) {
         console.error('Error calling LLM API:', error);
+        void reportAppError(
+            error?.code === 'STREAM_STALLED' ? 'answer_stalled' : 'answer_failed',
+            error?.code === 'STREAM_STALLED' ? 'Live answer stopped arriving part-way' : 'Live answer failed before it finished',
+            { error }
+        );
         logLatencyError('LLM', requestStartedAt, {
             message: error.message || 'request_failed',
             promptChars: systemPromptChars,
@@ -1039,6 +1062,11 @@ ${String(prompt || '')}${screenSettingsLine(describeSpokenLanguage(currentLangua
         if (!response.ok) {
             const errorText = await response.text();
             console.error('[VISION] API error:', response.status, errorText);
+            void reportAppError(`screenshot_http_${response.status}`, `Screenshot answer request failed (${response.status})`, {
+                message: errorText,
+                status: response.status,
+                severity: response.status >= 500 ? 'error' : 'warning',
+            });
             return { success: false, error: describeLlmError(getProvider(usedProvider), response.status, errorText) };
         }
 
@@ -1088,6 +1116,9 @@ ${String(prompt || '')}${screenSettingsLine(describeSpokenLanguage(currentLangua
         return { success: true, text: finalResponse || fullText, model: usedModel };
     } catch (error) {
         console.error('[VISION] Error sending image:', error);
+        void reportAppError(error?.code === 'STREAM_STALLED' ? 'screenshot_stalled' : 'screenshot_failed', 'Screenshot answer failed before it finished', {
+            error,
+        });
         return { success: false, error: error.message };
     }
 }
@@ -1154,6 +1185,7 @@ async function startMacOSAudioCapture() {
 
     if (!systemAudioProc.pid) {
         console.error('Failed to start SystemAudioDump');
+        void reportAppError('mac_audio_start_failed', 'Mac system audio capture did not start', { severity: 'critical' });
         return false;
     }
 
@@ -1203,6 +1235,7 @@ async function startMacOSAudioCapture() {
 
     systemAudioProc.on('error', err => {
         console.error('SystemAudioDump process error:', err);
+        void reportAppError('mac_audio_failed', 'Mac system audio capture failed', { error: err });
         systemAudioProc = null;
     });
 
@@ -1238,6 +1271,7 @@ function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}
             onListeningChange(active);
         } catch (error) {
             console.warn('[Session] Listening-change hook failed:', error.message);
+            void reportAppError('capture_key_failed', 'Capture key could not be set up for the session', { error, severity: 'warning' });
         }
     };
     ipcMain.handle('resolve-provider-secrets', async (event, accessToken, options = {}) => {
@@ -1281,11 +1315,17 @@ function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}
             }
         } catch (error) {
             console.error('[Init] Failed to resolve provider secrets:', error.message);
+            const refused = /invalid|expired|exhausted|denied|consent|update|too many/i.test(error.message || '');
+            void reportAppError(refused ? 'session_start_refused' : 'session_start_failed', refused ? 'Session start refused' : 'Session could not start', {
+                error,
+                severity: refused ? 'warning' : 'error',
+            });
             sendToRenderer('update-status', 'Invalid access token or Supabase unavailable');
             return { success: false, error: error.message || 'Invalid access token or Supabase unavailable' };
         }
 
         if (!hasLlmKey()) {
+            void reportAppError('session_no_answer_service', 'Session started without an answer service', { severity: 'critical' });
             sendToRenderer('update-status', 'OpenAI service is not configured for this session. Contact Hintio support.');
             return { success: false, error: 'OpenAI service is not configured for this session. Contact Hintio support.' };
         }
@@ -1294,6 +1334,7 @@ function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}
         const managedSession = runtimeProviderSecrets?.gatewayToken;
         if (!groqKey && !managedSession) {
             console.error('[Init] Live mode requires a Groq API key for STT â€” add it in settings');
+            void reportAppError('session_no_speech_service', 'Session started without a speech service', { severity: 'critical' });
             sendToRenderer('update-status', 'Groq STT key not configured in Supabase');
             return { success: false, error: 'Groq STT key not configured in Supabase' };
         }
@@ -1382,6 +1423,7 @@ function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}
 
             if (!validImages.length) {
                 console.error('Invalid image data received');
+                void reportAppError('screenshot_empty', 'Screenshot arrived empty');
                 return { success: false, error: 'Invalid image data' };
             }
 
@@ -1390,6 +1432,7 @@ function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}
                 const buffer = Buffer.from(imageBase64, 'base64');
                 if (buffer.length < 1000 || buffer.length > 8_000_000) {
                     console.error(`Invalid image size: ${buffer.length} bytes`);
+                    void reportAppError('screenshot_bad_size', 'Screenshot had an unusable size', { message: `${buffer.length} bytes` });
                     return { success: false, error: 'Invalid image size' };
                 }
             }
@@ -1409,6 +1452,7 @@ function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}
             return result;
         } catch (error) {
             console.error('Error sending image:', error);
+            void reportAppError('send_image_failed', 'Screenshot could not be sent', { error });
             return { success: false, error: error.message };
         }
     });
@@ -1472,6 +1516,7 @@ function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}
             return { success: false, error: 'Gemini API key is not configured' };
         } catch (error) {
             console.error('Error sending text:', error);
+            void reportAppError('send_text_failed', 'Typed question could not be sent', { error });
             return { success: false, error: error.message };
         }
     });
@@ -1489,6 +1534,7 @@ function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}
             return { success };
         } catch (error) {
             console.error('Error starting macOS audio capture:', error);
+            void reportAppError('mac_audio_start_failed', 'Mac system audio capture did not start', { error });
             return { success: false, error: error.message };
         }
     });
@@ -1499,6 +1545,7 @@ function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}
             return { success: true };
         } catch (error) {
             console.error('Error stopping macOS audio capture:', error);
+            void reportAppError('mac_audio_stop_failed', 'Mac system audio capture did not stop', { error });
             return { success: false, error: error.message };
         }
     });
@@ -1518,6 +1565,7 @@ function setupProviderRuntimeIpcHandlers({ assertSessionAllowed = async () => {}
             return { success: true };
         } catch (error) {
             console.error('Error closing session:', error);
+            void reportAppError('close_session_failed', 'Session did not close cleanly', { error });
             return { success: false, error: error.message };
         }
     });
@@ -1529,4 +1577,5 @@ module.exports = {
     setupProviderRuntimeIpcHandlers,
     clearRuntimeProviderSecrets,
     toggleQuestionCapture,
+    getGatewaySessionToken,
 };

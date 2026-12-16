@@ -24,6 +24,7 @@ function createRenderer(invoke, { sessionActive = true } = {}) {
         clearTimeout() {},
         clearPendingDualScreenshotState() {},
         recordScreenshotUsage() {},
+        reportRendererError() {},
         DUAL_SCREENSHOT_PROMPT_PREFIX: '',
         MANUAL_SCREENSHOT_PROMPT: '',
     });

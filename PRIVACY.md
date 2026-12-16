@@ -12,6 +12,12 @@ Cloud providers can receive audio or transcripts, screenshots, resume text, and 
 
 Hintio collects product usage analytics by default on supported builds. You can turn it off in Settings → Privacy & Data. Events contain a random install identifier, the app version and distribution, onboarding steps and whether context was blank or provided, session milestones and duration bands, selected modes and presets, and fixed feature labels. Analytics excludes session history, resumes, prompts, audio, screenshots, transcripts, responses, emails, and keys. Turning it off stops new events. Deleting local data also removes the random identifier from the device. The service is configured to retain analytics events for up to 90 days.
 
+## Error reports
+
+When analytics is on, errors are reported to the Hintio owner so they can be fixed quickly. The desktop app reports crashes, failed answers, screenshots, speech and screen or microphone capture, session start failures and update check failures. The website reports script errors, failed sign-in, checkout and key delivery, and errors shown on the billing page. A report holds a fixed error code and title, the error message and up to six stack lines, the app version, operating system, distribution and page, plus the random install identifier (desktop). Desktop reports during a session include the session token, which the server converts to a hash to find the licence (plan, email and key reference) so the owner can help the affected customer. Before anything is sent, keys, tokens, emails, long numbers and user folder names are removed on the device and again on the server. Reports never include transcripts, answers, prompts, screenshots, audio, resumes or file contents. Turning analytics off stops desktop and website reports. Browsers that send Global Privacy Control or Do Not Track send no error reports.
+
+The Hintio servers also record their own errors (gateway, payment, trial and analytics services), with the licence reference where a key or session is involved. Reports are stored in the Hintio database for 30 days and summarised in Telegram messages to the owner.
+
 ## Local desktop records
 
 The desktop stores configuration, credentials, preferences, shortcuts, and history under `hintio-config`:

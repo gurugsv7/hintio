@@ -16,12 +16,15 @@ const FULL = process.env.HINTIO_AUDIT_FULL_SPEECH === '1';
 const root = path.resolve(__dirname, '..', '..');
 const config = require(path.join(root, 'src', 'utils', 'supabaseConfig'));
 const URL_ = config.url.replace(/\/$/, '') + '/functions/v1/managed-runtime';
+const REPORT_URL = config.url.replace(/\/$/, '') + '/functions/v1/report-error';
+// The deliberate refusals below are stored as audit traffic, not sent to the owner's Telegram.
+const AUDIT_HEADERS = { 'X-Hintio-Audit': '1' };
 
 async function call(credential, payload, timeoutMs = 60_000) {
     const started = performance.now();
     const response = await fetch(URL_, {
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + credential, apikey: config.anonKey, 'Content-Type': 'application/json' },
+        headers: { Authorization: 'Bearer ' + credential, apikey: config.anonKey, 'Content-Type': 'application/json', ...AUDIT_HEADERS },
         body: typeof payload === 'string' ? payload : JSON.stringify(payload),
         signal: AbortSignal.timeout(timeoutMs),
     });
@@ -153,7 +156,7 @@ async function run(audit, ctx) {
         const started = performance.now();
         const response = await fetch(URL_, {
             method: 'POST',
-            headers: { Authorization: 'Bearer ' + session, apikey: config.anonKey, 'Content-Type': 'application/json' },
+            headers: { Authorization: 'Bearer ' + session, apikey: config.anonKey, 'Content-Type': 'application/json', ...AUDIT_HEADERS },
             body: JSON.stringify({
                 operation: 'chat',
                 stream: true,
@@ -227,6 +230,40 @@ async function run(audit, ctx) {
         assert(r.status === 200, `close ${r.status}`);
         const after = await transcribe(wavOf('short-concept'));
         assert([401, 403].includes(after.status), `a closed session still transcribes (${after.status})`);
+    });
+
+    // Error reports: the path every app and website error takes to the owner's Telegram.
+    const report = (body, headers = {}) =>
+        fetch(REPORT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...headers },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(20_000),
+        });
+    await audit.check('error reports: an app report is accepted and stored (as a test, so no Telegram message)', async () => {
+        const started = performance.now();
+        const r = await report({
+            source: 'desktop',
+            code: 'audit_report_check',
+            title: 'Audit check of the error report path',
+            message: 'If this reached Telegram, test reports are not being held back',
+            appVersion: require(path.join(root, 'package.json')).version,
+            test: true,
+        });
+        const text = await r.text();
+        assert(r.status === 202, `report-error answered ${r.status}: ${text.slice(0, 200)}`);
+        assert(JSON.parse(text).ok === true, 'no ok in the answer');
+        const ms = Math.round(performance.now() - started);
+        audit.metric('error report stored', ms);
+        if (ms > 3000) audit.finding(`Storing an error report took ${ms} ms (alerts should go out within a second or two)`);
+        return `${ms} ms`;
+    });
+    await audit.check('error reports: other websites and malformed reports are refused', async () => {
+        const foreign = await report({ source: 'web', code: 'x', title: 'x', test: true }, { Origin: 'https://evil.example' });
+        const wrongSource = await report({ source: 'web', code: 'x', title: 'x', test: true });
+        const badCode = await report({ source: 'desktop', code: 'Has Spaces!', title: 'x', test: true });
+        const got = [foreign.status, wrongSource.status, badCode.status];
+        assert(got.join() === '403,400,400', `expected 403,400,400, got ${got.join()}`);
     });
 }
 

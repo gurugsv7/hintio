@@ -75,6 +75,8 @@ async function main() {
         HINTIO_AUDIT_SOUND: args.sound ? '1' : '0',
         HINTIO_AUDIT_VERBOSE: args.verbose ? '1' : '0',
         HINTIO_AUDIT_FULL_SPEECH: args.fullSpeech ? '1' : '0',
+        // Marks the app's and stages' gateway requests and error reports as audit traffic: stored, never sent to Telegram.
+        HINTIO_AUDIT_RUN: '1',
     };
     if (qaKey) env.HINTIO_QA_KEY = qaKey;
     const ran = [];

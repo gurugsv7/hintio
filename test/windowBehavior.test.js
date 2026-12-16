@@ -71,7 +71,9 @@ function windowHarness(sources, preferences = {}, platform = 'win32') {
                 ? electron
                 : name === '../storage'
                   ? { getKeybinds: () => null, getPreferences: () => preferences, getConfigDir: () => 'C:\\data\\hintio-config' }
-                  : require(name),
+                  : name === './errorReports'
+                    ? { reportAppError: () => Promise.resolve(false) }
+                    : require(name),
         process: { platform, arch: 'x64', versions: { electron: '1', chrome: '2', node: '3' }, execPath: 'C:\\Hintio\\app-1.0.16\\Hintio.exe', env: {} },
         console,
         setTimeout() {},
