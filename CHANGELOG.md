@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.21 — 2026-12-16
+
+- An answer that stops arriving no longer freezes the session. Hintio gives up after 20 seconds (90 seconds for a screenshot), says so, and keeps listening.
+- A question typed while an answer is still coming is answered next instead of being dropped.
+- One garbled piece of an answer no longer cuts off the rest of it.
+- When an answer failed and the speaker kept talking, the retry could replace the answer to the previous question. Each question now keeps its own answer.
+- Mandarin speech is now transcribed. Before, it never was.
+- A wrong access key now says the key isn't valid, instead of "usage limit reached" with an Upgrade button. A lost connection now says that too.
+- Press Enter in the access key field to start the session.
+- The domain field no longer silently drops text past 200 characters.
+- Error reports: while usage analytics is on, Hintio tells us when something fails (a crash, a failed answer, speech or screen capture), so we can fix it quickly and help you. Reports never include transcripts, answers, screenshots, audio, resumes or keys. Turn them off with analytics in Settings → Privacy & Data.
+
 ## 1.0.20 — 2026-12-15
 
 - Fixed answers getting stuck in 1.0.19. With background sound from a call or a video, Hintio thought someone was still talking and held every answer for up to 20 seconds, and a greeting such as "Hi, how are you?" got its own answer that later questions were folded into. Hintio now tells steady background sound apart from speech, never waits more than a few seconds past a pause, and doesn't answer greetings on their own.
