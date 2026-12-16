@@ -44,6 +44,7 @@ function setup(issue: () => Promise<string>, recover: (plan: string, signal: Abo
         AbortController,
         abortable,
         window: { localStorage: storageAccess, sessionStorage: storageAccess },
+        reportWebError: () => {},
         rememberPendingLicense,
         forgetPendingLicense,
         issuePaidLicenseKey: issue,

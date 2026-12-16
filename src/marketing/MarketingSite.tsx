@@ -1125,6 +1125,19 @@ function Info({ type }: { type: 'privacy' | 'terms' }) {
                         Track, we only count page views, time on page and button clicks anonymously: nothing is stored in your browser, there is no
                         session recording, and your visits are not linked to each other, an install, or an account.
                     </p>
+                    <h2>Error reports</h2>
+                    <p>
+                        When analytics is on, errors are reported to us so we can fix them quickly. The desktop app reports crashes and failures in
+                        answers, screenshots, speech, screen or microphone capture, starting a session and checking for updates. The website reports
+                        script errors and failures in sign-in, checkout, key delivery and the billing page. A report contains an error code and
+                        message, a few lines of technical trace, the app version, operating system and page. Desktop reports also carry the random
+                        install ID and, during a session, a session reference we use to find the licence (plan, email and key) so we can help you.
+                        Access keys, tokens, email addresses, long numbers and your computer's user folder name are removed before a report is sent.
+                        Reports never include transcripts, answers, prompts, screenshots, audio, resumes or file contents. Our servers also record
+                        their own errors, with the licence reference where a key or session is involved. Reports are kept for 30 days. The same
+                        Analytics preferences and Settings switch turn error reports off, and browsers that send Global Privacy Control or Do Not
+                        Track send none.
+                    </p>
                     <h2>Questions or a data request?</h2>
                     <p>
                         Email <a href={`mailto:${supportEmail}`}>{supportEmail}</a> or contact us on <a href="tel:+918438365095">8438365095</a>.

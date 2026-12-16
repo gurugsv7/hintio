@@ -2,6 +2,7 @@
 // @ts-nocheck
 import { createClient } from 'npm:@supabase/supabase-js@2.99.1';
 import { selectTrialCredentials, TrialCredentialError } from '../_shared/trialCredentials.ts';
+import { classifyServerOnly, withErrorAlerts } from '../_shared/errorAlerts.ts';
 const cors = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'authorization,apikey,content-type,x-client-intent,x-runtime-secret',
@@ -92,7 +93,7 @@ async function speechKey(client, row) {
     if (fallback.error) throw new Error('configuration');
     return String(fallback.data?.groq_api_key || '').trim();
 }
-Deno.serve(async req => {
+Deno.serve(withErrorAlerts('gateway', 'resolve-provider-secrets', async req => {
     if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
     if (req.method !== 'POST') return reply({ error: 'Method not allowed', secretsIssued: false }, 405);
     if (!req.headers.get('content-type')?.toLowerCase().includes('application/json'))
@@ -232,4 +233,4 @@ Deno.serve(async req => {
         if (error instanceof TrialCredentialError) return reply({ error: error.message, code: error.code, secretsIssued: false }, 503);
         return reply({ error: 'Invalid request or unavailable access service', secretsIssued: false }, 503);
     }
-});
+}, classifyServerOnly));

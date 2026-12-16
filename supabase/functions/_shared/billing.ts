@@ -1,4 +1,5 @@
 // Shared policy for checkout, fulfillment, webhooks and authenticated account management.
+import { describeError, markReported, reportError } from './errorAlerts.ts';
 export const TERMS = {
     version: '2026-11-10',
     currency: 'INR',
@@ -224,13 +225,33 @@ export function createBillingService({ admin, env, fetcher = fetch, now = Date.n
             return await handler(req);
         } catch (error) {
             const known = error instanceof BillingError;
-            return json(
+            const response = json(
                 req,
                 { error: known ? error.message : 'Billing request failed. Retry or contact admin@builtbygsv.in.' },
                 known ? error.status : 500
             );
+            if (known) return response;
+            // An unexpected failure: report what actually broke, not only the generic answer.
+            const route = new URL(req.url).pathname.split('/').filter(Boolean).pop() || 'billing';
+            void reportError({
+                source: 'billing',
+                severity: mode === 'test' ? 'test' : 'critical',
+                code: `${route}_unexpected`,
+                title: `${route} failed unexpectedly`,
+                detail: describeError(error),
+            });
+            return markReported(response);
         }
     };
+    // A provider sync that failed while existing access was kept: the payer is fine for now, the owner should know.
+    const syncFailed = (route: string, error: unknown) =>
+        void reportError({
+            source: 'billing',
+            severity: mode === 'test' ? 'test' : 'warning',
+            code: `${route}_sync_failed`,
+            title: 'Razorpay sync failed; existing access kept',
+            detail: describeError(error),
+        });
     return {
         verifiedPayment,
         fulfill,
@@ -349,8 +370,9 @@ export function createBillingService({ admin, env, fetcher = fetch, now = Date.n
             for (const row of rows.filter((x: Entity) => !body.plan || x.plan === body.plan).slice(0, 3)) {
                 try {
                     await reconcile(row, owner.id);
-                } catch {
+                } catch (error) {
                     /* Retain already-verified, unexpired access during provider outages. */
+                    syncFailed('get-my-license', error);
                 }
             }
             if (
@@ -419,8 +441,9 @@ export function createBillingService({ admin, env, fetcher = fetch, now = Date.n
             for (const row of rows.slice(0, 3)) {
                 try {
                     await reconcile(row, owner.id);
-                } catch {
+                } catch (error) {
                     warnings.push('Latest payment-provider sync is pending. Existing expiry still applies.');
+                    syncFailed('manage-billing', error);
                 }
             }
             rows = await ownedLicenses(owner.id);

@@ -1,13 +1,14 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.99.1';
 import { isAnalyticsAdmin } from './authorize.ts';
 import { parseAdminQuery } from './query.ts';
+import { classifyAdmin, withErrorAlerts } from '../_shared/errorAlerts.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
     auth: { persistSession: false, autoRefreshToken: false },
 });
 const origins = new Set((Deno.env.get('ANALYTICS_WEB_ORIGINS') ?? 'https://www.hintio.tech').split(',').map(origin => origin.trim()));
 
-Deno.serve(async request => {
+Deno.serve(withErrorAlerts('analytics', 'analytics-admin', async request => {
     const origin = request.headers.get('origin');
     const headers = new Headers({ 'Cache-Control': 'no-store', Vary: 'Origin' });
     const reply = (status: number) => new Response(null, { status, headers });
@@ -41,4 +42,4 @@ Deno.serve(async request => {
         ),
         { status: 200, headers }
     );
-});
+}, classifyAdmin));

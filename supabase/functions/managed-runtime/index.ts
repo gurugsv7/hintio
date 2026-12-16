@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.99.1';
+import { describeError, reportError, scrub, type Severity } from '../_shared/errorAlerts.ts';
 
 const cors = {
     'Access-Control-Allow-Origin': '*',
@@ -109,6 +110,32 @@ function chatBody(p: Record<string, unknown>, model: string) {
         ...(p.live === true && LIVE_TIER ? { service_tier: LIVE_TIER } : {}),
     };
 }
+// Passes an answer stream through, reporting it if OpenAI's side breaks off. A client that disconnects
+// cancels the stream instead, which is not an error.
+function watchStream(body: ReadableStream<Uint8Array>, onBreak: (error: unknown) => void) {
+    const reader = body.getReader();
+    return new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            try {
+                const { done, value } = await reader.read();
+                if (done) controller.close();
+                else controller.enqueue(value);
+            } catch (error) {
+                onBreak(error);
+                controller.error(error);
+            }
+        },
+        cancel(reason) {
+            return reader.cancel(reason);
+        },
+    });
+}
+const failureTitles: Record<string, string> = {
+    access: 'Gateway database check failed',
+    limiter: 'Gateway rate limiter failed',
+    session: 'Session could not be started in the database',
+    configuration: 'Gateway is missing a provider key',
+};
 function serviceClient() {
     return createClient(Deno.env.get('SUPABASE_URL') || '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '', {
         auth: { persistSession: false, autoRefreshToken: false },
@@ -141,6 +168,21 @@ function logRateLimit(provider: string, response: Response) {
         if (name === 'retry-after' || name.startsWith('x-ratelimit-')) details[name] = value;
     });
     console.warn(`[speech] ${provider} rate limited (${response.status})`, JSON.stringify(details));
+    return Object.entries(details)
+        .map(([name, value]) => `${name.replace('x-ratelimit-', '')}=${value}`)
+        .join(' ');
+}
+type Alert = (severity: Severity, code: string, title: string, detail?: string) => void;
+// The provider's own error text (never the audio or prompt), shortened.
+async function providerError(response: Response) {
+    const text = await response.text().catch(() => '');
+    try {
+        const e = JSON.parse(text);
+        const err = e?.error ?? e?.errors?.[0] ?? e;
+        return scrub([err?.type, err?.code].filter(Boolean).join('/') + (err?.message ? ': ' + err.message : ''), 400) || scrub(text, 400);
+    } catch {
+        return scrub(text, 400);
+    }
 }
 
 // Groq's refusals come in streaks (its limits are per minute, hour and day). While one lasts, speech
@@ -152,7 +194,14 @@ function pauseGroq(response: Response) {
     groqPausedUntil = Date.now() + Math.min(seconds > 0 ? seconds * 1000 : 20_000, 60_000);
 }
 
-async function transcribeOnGroq(key: string, audio: Uint8Array, mimeType: string, language: string): Promise<Response | null> {
+async function transcribeOnGroq(
+    key: string,
+    audio: Uint8Array,
+    mimeType: string,
+    language: string,
+    alert: Alert,
+    tried: string[]
+): Promise<Response | null> {
     const form = new FormData();
     form.append('file', new Blob([audio], { type: mimeType }), 'audio.' + (mimeType === 'audio/wav' ? 'wav' : 'webm'));
     form.append('model', 'whisper-large-v3-turbo');
@@ -166,13 +215,20 @@ async function transcribeOnGroq(key: string, audio: Uint8Array, mimeType: string
             // Groq answers a full 30 s piece in under 2 s. Past this, Cloudflare is the faster answer.
             signal: AbortSignal.timeout(15_000),
         });
+        tried.push(`groq ${response.status}`);
         if (response.status === 429) {
-            logRateLimit('groq', response);
+            alert('warning', 'groq_rate_limited', 'Groq refused speech (rate limit), using the backup', logRateLimit('groq', response));
             pauseGroq(response);
+        } else if (!response.ok) {
+            const detail = await providerError(response.clone());
+            if (response.status === 401 || response.status === 403) alert('critical', 'groq_key_rejected', 'Groq rejected the speech API key', detail);
+            else alert('error', `groq_${response.status}`, `Groq speech failed (${response.status})`, detail);
         }
         return response;
-    } catch {
+    } catch (error) {
         console.warn('[speech] groq unreachable or timed out');
+        tried.push('groq unreachable');
+        alert('warning', 'groq_unreachable', 'Groq speech unreachable or timed out', describeError(error, 200));
         return null;
     }
 }
@@ -182,10 +238,20 @@ async function transcribeOnGroq(key: string, audio: Uint8Array, mimeType: string
 // kept only for audio Nova-3 rejects, such as a language it does not support. Both draw on the
 // account's free daily Workers AI allowance; once it is spent Cloudflare refuses, and the caller sees
 // the original "busy". Any unexpected answer counts as a failure.
-async function transcribeOnCloudflare(audio: Uint8Array, audioBase64: string, mimeType: string, language: string): Promise<string | null> {
+async function transcribeOnCloudflare(
+    audio: Uint8Array,
+    audioBase64: string,
+    mimeType: string,
+    language: string,
+    alert: Alert,
+    tried: string[]
+): Promise<string | null> {
     const account = (Deno.env.get('CLOUDFLARE_ACCOUNT_ID') || '').trim();
     const token = (Deno.env.get('CLOUDFLARE_AI_TOKEN') || '').trim();
-    if (!/^[a-f0-9]{32}$/.test(account) || !token) return null;
+    if (!/^[a-f0-9]{32}$/.test(account) || !token) {
+        tried.push('cloudflare not configured');
+        return null;
+    }
     const lang = language.split('-')[0];
     const run = (model: string, contentType: string, body: BodyInit, timeoutMs: number) =>
         fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`, {
@@ -210,10 +276,16 @@ async function transcribeOnCloudflare(audio: Uint8Array, audioBase64: string, mi
     for (const { name, send, read } of attempts) {
         try {
             const response = await send();
+            tried.push(`${name} ${response.status}`);
             if (!response.ok) {
-                if (response.status === 429) logRateLimit(`cloudflare ${name}`, response);
-                else console.warn(`[speech] cloudflare ${name} failed (${response.status})`);
-                await response.body?.cancel();
+                const limits = response.status === 429 ? logRateLimit(`cloudflare ${name}`, response) : '';
+                if (response.status !== 429) console.warn(`[speech] cloudflare ${name} failed (${response.status})`);
+                const detail = [limits, await providerError(response)].filter(Boolean).join(' · ');
+                if (response.status === 429)
+                    alert('error', `cloudflare_${name}_429`, `Cloudflare ${name} refused speech (free daily allowance used up?)`, detail);
+                else if (response.status === 401 || response.status === 403)
+                    alert('critical', 'cloudflare_token_rejected', 'Cloudflare rejected the Workers AI token', detail);
+                else alert('warning', `cloudflare_${name}_${response.status}`, `Cloudflare ${name} speech failed (${response.status})`, detail);
                 continue;
             }
             const text = read(await response.json());
@@ -222,8 +294,11 @@ async function transcribeOnCloudflare(audio: Uint8Array, audioBase64: string, mi
                 return text.trim();
             }
             console.warn(`[speech] cloudflare ${name} returned no transcript`);
-        } catch {
+            alert('warning', `cloudflare_${name}_empty`, `Cloudflare ${name} answered without a transcript`);
+        } catch (error) {
             console.warn(`[speech] cloudflare ${name} unreachable or timed out`);
+            tried.push(`${name} unreachable`);
+            alert('warning', `cloudflare_${name}_unreachable`, `Cloudflare ${name} unreachable or timed out`, describeError(error, 200));
         }
     }
     return null;
@@ -233,11 +308,31 @@ Deno.serve(async (req: Request) => {
     if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
     if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
     if (!req.headers.get('content-type')?.includes('application/json')) return json({ error: 'JSON required' }, 415);
+    // Who and what a report is about. The audit suite marks its deliberate failures so they are stored, not sent.
+    let keyHash: string | null = null;
+    let sessionHash: string | null = null;
+    let operation = '';
+    const audit = req.headers.get('x-hintio-audit') === '1';
+    const appVersion = (req.headers.get('x-hintio-version') || '').slice(0, 32) || null;
+    const alert: Alert = (severity, code, title, detail) =>
+        void reportError({
+            source: 'gateway',
+            severity: audit ? 'test' : severity,
+            code,
+            title,
+            detail,
+            appVersion,
+            keyHash,
+            sessionHash,
+            context: operation ? { operation } : null,
+        });
     try {
         const p = await readBounded(req, 12_000_000);
         if (!p || typeof p !== 'object' || !['status', 'session', 'chat', 'transcribe', 'close'].includes(p.operation))
             return json({ error: 'Unsupported operation' }, 400);
+        operation = p.operation;
         const credential = (req.headers.get('authorization') || '').replace(/^Bearer /i, '').trim();
+        // No key at all is what the uptime check sends every minute: refused, not reported.
         if (!credential || credential.length > 256) return json({ error: 'Access denied' }, 401);
         const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
         const client = serviceClient();
@@ -262,16 +357,28 @@ Deno.serve(async (req: Request) => {
               : 'legacy-managed-configuration';
         const model = (Deno.env.get('HINTIO_MANAGED_OPENAI_MODEL') || 'gpt-6-luna').trim();
         if (p.operation === 'status' || p.operation === 'session') {
-            if (!(await limit('gateway-auth-ip:' + (await hash(ip)), 45, 60)) || !(await limit('gateway-auth:' + (await hash(credential)), 12, 300)))
+            keyHash = await hash(credential);
+            if (!(await limit('gateway-auth-ip:' + (await hash(ip)), 45, 60)) || !(await limit('gateway-auth:' + keyHash, 12, 300))) {
+                alert('warning', 'key_rate_limited', 'Too many key checks from one key or network');
                 return json({ error: 'Too many attempts' }, 429);
-            if (!/^[A-Za-z0-9_-]{6,256}$/.test(credential) || credential.startsWith('HGW-')) return json({ error: 'Access denied' }, 401);
+            }
+            if (!/^[A-Za-z0-9_-]{6,256}$/.test(credential) || credential.startsWith('HGW-')) {
+                alert('warning', 'key_malformed', 'Access key refused: not a valid key format');
+                return json({ error: 'Access denied' }, 401);
+            }
             const r = await client.rpc('resolve_provider_secrets', { access_token: credential });
             if (r.error) throw new Error('access');
             let row = Array.isArray(r.data) ? r.data[0] : r.data;
             // An idempotent retry may be the final trial credit. start_managed_runtime checks it under lock.
-            if (!row && p.operation === 'status') return json({ error: 'Invalid, expired or exhausted access' }, 403);
+            if (!row && p.operation === 'status') {
+                alert('warning', 'key_refused', 'Access key refused: unknown, expired or used up');
+                return json({ error: 'Invalid, expired or exhausted access' }, 403);
+            }
             const speech = await speechKey(client, row);
-            if (!openai.length || !speech) return json({ error: 'Managed service unavailable. No session credit consumed.' }, 503);
+            if (!openai.length || !speech) {
+                alert('critical', 'no_provider_keys', 'Sessions cannot start: OpenAI or Groq key missing on the gateway', `openai keys: ${openai.length}, speech key: ${speech ? 'yes' : 'no'}`);
+                return json({ error: 'Managed service unavailable. No session credit consumed.' }, 503);
+            }
             if (p.operation === 'status')
                 return json({
                     success: true,
@@ -287,8 +394,10 @@ Deno.serve(async (req: Request) => {
                         secretsIssued: false,
                     },
                 });
-            if (typeof p.requestId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(p.requestId))
+            if (typeof p.requestId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(p.requestId)) {
+                alert('error', 'bad_request_id', 'App sent a session start without a valid request ID');
                 return json({ error: 'Invalid request ID' }, 400);
+            }
             const sessionToken = await sessionCredential(service, credential, p.requestId);
             const started = await client.rpc('start_managed_runtime', {
                 p_access_token: credential,
@@ -296,7 +405,10 @@ Deno.serve(async (req: Request) => {
                 p_session_hash: await hash(sessionToken),
             });
             if (started.error) throw new Error('session');
-            if (!started.data) return json({ error: 'Invalid, expired or exhausted access' }, 403);
+            if (!started.data) {
+                alert('warning', 'session_refused', 'Session start refused: key expired or used up');
+                return json({ error: 'Invalid, expired or exhausted access' }, 403);
+            }
             return json({
                 success: true,
                 data: {
@@ -314,7 +426,7 @@ Deno.serve(async (req: Request) => {
         }
         // Every in-session check runs in one database trip (see managed_runtime_gate): the database is in
         // another region, and each separate call used to add 70-600 ms before the AI request.
-        const sessionHash = /^HGW-[a-f0-9]{64}$/.test(credential) ? await hash(credential) : null;
+        sessionHash = /^HGW-[a-f0-9]{64}$/.test(credential) ? await hash(credential) : null;
         const openAiChat = (signal: AbortSignal) =>
             fetch('https://api.openai.com/v1/chat/completions', {
                 method: 'POST',
@@ -341,24 +453,60 @@ Deno.serve(async (req: Request) => {
             if (sessionHash) recentlyOk.delete(sessionHash);
         } else if (sessionHash) rememberOk(sessionHash);
         if (gate.error) throw new Error('access');
-        if (checked?.status === 'ip_limited') return json({ error: 'Too many session requests' }, 429);
-        if (checked?.status === 'no_session') return json({ error: 'Session required' }, 401);
-        if (checked?.status === 'expired') return json({ error: 'Session expired or access revoked. Start a new session.' }, 403);
+        if (checked?.status === 'ip_limited') {
+            alert('warning', 'ip_rate_limited', 'Too many requests from one network');
+            return json({ error: 'Too many session requests' }, 429);
+        }
+        if (checked?.status === 'no_session') {
+            alert('warning', 'session_missing', `App sent ${p.operation} without a valid session`);
+            return json({ error: 'Session required' }, 401);
+        }
+        if (checked?.status === 'expired') {
+            if (p.operation !== 'close') alert('warning', 'session_expired', `Request on an expired or revoked session (${p.operation})`);
+            return json({ error: 'Session expired or access revoked. Start a new session.' }, 403);
+        }
         if (checked?.status === 'closed') return json({ success: true });
-        if (checked?.status === 'limited') return json({ error: 'Session request limit reached. Try again shortly.' }, 429);
+        if (checked?.status === 'limited') {
+            alert('warning', 'session_rate_limited', `Session hit its request limit (${p.operation})`);
+            return json({ error: 'Session request limit reached. Try again shortly.' }, 429);
+        }
         if (checked?.status !== 'ok') throw new Error('access');
         let upstream: Response;
+        const hasImage =
+            Array.isArray(p.messages) &&
+            p.messages.some((m: Record<string, unknown>) => Array.isArray(m?.content) && m.content.some((part: Record<string, unknown>) => part?.type === 'image_url'));
+        const kind = hasImage ? 'screenshot answer' : p.live === true ? 'live answer' : 'answer';
         if (p.operation === 'chat') {
             if (!openai.length) throw new Error('configuration');
-            upstream = await (earlyChat ?? openAiChat(AbortSignal.timeout(90_000)));
-            if (!upstream.ok) console.warn(`[chat] openai ${upstream.status}${earlyChat ? ' (started with the gate)' : ''}`);
+            // Bad requests are refused (400, outer catch) here, so the catch below only sees OpenAI failures.
+            if (!earlyChat) chatBody(p, model);
+            try {
+                upstream = await (earlyChat ?? openAiChat(AbortSignal.timeout(90_000)));
+            } catch (error) {
+                const timedOut = error instanceof DOMException && error.name === 'TimeoutError';
+                alert('error', timedOut ? 'openai_timeout' : 'openai_unreachable', timedOut ? `OpenAI did not start the ${kind} within 90 s` : `OpenAI unreachable for a ${kind}`, describeError(error, 300));
+                return json({ error: 'Managed service temporarily unavailable' }, 503);
+            }
+            if (!upstream.ok) {
+                console.warn(`[chat] openai ${upstream.status}${earlyChat ? ' (started with the gate)' : ''}`);
+                const detail = `${model}${p.live === true && LIVE_TIER ? ' ' + LIVE_TIER : ''} · ${await providerError(upstream.clone())}`;
+                if (upstream.status === 401 || upstream.status === 403) alert('critical', 'openai_key_rejected', 'OpenAI rejected the API key: no answers can be written', detail);
+                else if (upstream.status === 429 && /insufficient_quota|billing|quota/i.test(detail)) alert('critical', 'openai_quota', 'OpenAI quota or billing limit reached: no answers can be written', detail);
+                else alert('error', `openai_${upstream.status}`, `OpenAI ${kind} failed (${upstream.status})`, detail);
+            }
         } else {
-            if (typeof p.audio !== 'string' || p.audio.length > 2_800_000 || !p.audio.length || !/^[A-Za-z0-9+/]+={0,2}$/.test(p.audio))
+            if (typeof p.audio !== 'string' || p.audio.length > 2_800_000 || !p.audio.length || !/^[A-Za-z0-9+/]+={0,2}$/.test(p.audio)) {
+                alert('error', 'bad_audio', 'App sent audio the gateway cannot read', `length ${typeof p.audio === 'string' ? p.audio.length : typeof p.audio}`);
                 return json({ error: 'Invalid audio' }, 400);
-            if (typeof p.language !== 'string' || !/^([a-z]{2,3})(-[A-Za-z]{2,4})?$/.test(p.language))
+            }
+            if (typeof p.language !== 'string' || !/^([a-z]{2,3})(-[A-Za-z]{2,4})?$/.test(p.language)) {
+                alert('error', 'bad_language', 'App sent a speech language the gateway refuses', scrub(String(p.language), 40));
                 return json({ error: 'Invalid language' }, 400);
-            if (!['audio/wav', 'audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg', 'audio/webm;codecs=opus'].includes(p.mimeType))
+            }
+            if (!['audio/wav', 'audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg', 'audio/webm;codecs=opus'].includes(p.mimeType)) {
+                alert('error', 'bad_audio_type', 'App sent an unsupported audio type', scrub(String(p.mimeType), 60));
                 return json({ error: 'Unsupported audio type' }, 400);
+            }
             const key = envSpeechKey() || String(checked.speech_key || '');
             if (!key) throw new Error('configuration');
             // A plain loop: Uint8Array.from(string, mapFn) is about 30x slower on full-size audio.
@@ -371,16 +519,19 @@ Deno.serve(async (req: Request) => {
                 Date.now() < groqPausedUntil || (Deno.env.get('HINTIO_SPEECH_PRIMARY') || '').trim() === 'cloudflare';
             let text: string | null = null;
             let groq: Response | null = null;
-            if (cloudflareFirst) text = await transcribeOnCloudflare(bytes, p.audio, p.mimeType, p.language);
+            const tried: string[] = [];
+            if (cloudflareFirst) text = await transcribeOnCloudflare(bytes, p.audio, p.mimeType, p.language, alert, tried);
             if (text === null) {
-                groq = await transcribeOnGroq(key, bytes, p.mimeType, p.language);
-                if (!groq?.ok && !cloudflareFirst) text = await transcribeOnCloudflare(bytes, p.audio, p.mimeType, p.language);
+                groq = await transcribeOnGroq(key, bytes, p.mimeType, p.language, alert, tried);
+                if (!groq?.ok && !cloudflareFirst) text = await transcribeOnCloudflare(bytes, p.audio, p.mimeType, p.language, alert, tried);
             }
             if (text !== null) {
                 await groq?.body?.cancel();
                 upstream = new Response(text, { status: 200 });
             } else {
                 upstream = groq ?? new Response(null, { status: 502 });
+                if (!upstream.ok)
+                    alert('error', 'speech_failed', 'Speech failed on every provider: the user got no transcript', `${p.language} · ${tried.join(' → ')}`);
             }
         }
         // Provider error payloads and arbitrary upstream headers never reach the client.
@@ -391,7 +542,13 @@ Deno.serve(async (req: Request) => {
                 upstream.status === 429 ? 429 : 502
             );
         }
-        return new Response(upstream.body, {
+        const body =
+            p.operation === 'chat' && upstream.body
+                ? watchStream(upstream.body, error =>
+                      alert('error', 'openai_stream_broken', `OpenAI stopped sending a ${kind} part-way`, describeError(error, 300))
+                  )
+                : upstream.body;
+        return new Response(body, {
             status: 200,
             headers: {
                 ...cors,
@@ -402,9 +559,16 @@ Deno.serve(async (req: Request) => {
         });
     } catch (error) {
         const kind = error instanceof Error ? error.message : '';
-        if (/too_large|invalid_|invalid$/.test(kind))
+        if (/too_large|invalid_|invalid$/.test(kind)) {
+            alert('error', `bad_request:${kind}`, kind === 'too_large' ? 'App sent a request over the size limit' : `App sent a request the gateway refuses (${kind})`);
             return json({ error: kind === 'too_large' ? 'Request too large' : 'Invalid request' }, kind === 'too_large' ? 413 : 400);
-        if (error instanceof SyntaxError) return json({ error: 'Invalid JSON' }, 400);
+        }
+        if (error instanceof SyntaxError) {
+            alert('error', 'bad_json', 'App sent a request that is not valid JSON');
+            return json({ error: 'Invalid JSON' }, 400);
+        }
+        const known = Object.hasOwn(failureTitles, kind);
+        alert('critical', `unavailable:${known ? kind : 'unexpected'}`, (known ? failureTitles[kind] : 'Gateway failed unexpectedly') + (operation ? ` (${operation})` : ''), known ? undefined : describeError(error));
         return json({ error: 'Managed service temporarily unavailable' }, 503);
     }
 });

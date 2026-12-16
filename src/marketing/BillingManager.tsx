@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { messageCode, reportWebError } from '../lib/errorReports';
 import { supabase } from '../lib/supabase';
 import { prepareBillingSignIn } from '../lib/billingAccount';
 import { BillingRows, type Purchase } from './BillingRows';
@@ -10,6 +11,10 @@ export default function BillingManager() {
         [confirming, setConfirming] = useState<string | null>(null),
         [needsSignIn, setNeedsSignIn] = useState(false),
         [paymentReference, setPaymentReference] = useState('');
+    // Every error shown on the purchases page is reported (once per message every 30 s).
+    useEffect(() => {
+        if (error) reportWebError(`billing_page:${messageCode(error)}`, `Purchases page showed: ${error}`, { severity: 'warning', message: error });
+    }, [error]);
     async function load(action = 'list', licenseId?: string) {
         if (busy) return;
         setBusy(true);

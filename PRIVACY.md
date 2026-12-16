@@ -41,6 +41,12 @@ PostHog receives journey analytics when its project key is configured and analyt
 
 Browsers that send Global Privacy Control or Do Not Track get anonymous counting only: PostHog runs with in-memory persistence (no cookie or localStorage), no autocapture, heatmaps, session replay, surveys or feature flags, no person profiles, and no identify or alias. Page views, page leave and the fixed download, trial and upgrade actions are sent with `tracking: anonymous`. The Supabase collector receives nothing from these browsers.
 
+## Error reports
+
+When analytics is on, errors are reported to the Hintio owner so they can be fixed quickly. The desktop app reports crashes, failed answers, screenshots, speech and screen or microphone capture, session start failures and update check failures. The website reports script errors, failed sign-in, checkout and key delivery, and errors shown on the billing page. A report holds a fixed error code and title, the error message and up to six stack lines, the app version, operating system, distribution and page, plus the random install identifier (desktop). Desktop reports during a session include the session token, which the server converts to a hash to find the licence (plan, email and key reference) so the owner can help the affected customer. Before anything is sent, keys, tokens, emails, long numbers and user folder names are removed on the device and again on the server. Reports never include transcripts, answers, prompts, screenshots, audio, resumes or file contents. Turning analytics off stops desktop and website reports. Browsers that send Global Privacy Control or Do Not Track send no error reports.
+
+The Hintio servers also record their own errors (gateway, payment, trial and analytics services), with the licence reference where a key or session is involved. Reports are stored in the Hintio database for 30 days and summarised in Telegram messages to the owner.
+
 ## Questions and requests
 
 Email **admin@builtbygsv.in** or contact **+91 8438365095**. Describe whether the request concerns desktop records, website access, or a connected provider. Do not attach private session content or credentials.

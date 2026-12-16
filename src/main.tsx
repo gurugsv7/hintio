@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { billingTestMode } from './lib/supabase';
+import { installWebErrorReporting } from './lib/errorReports';
+
+installWebErrorReporting();
 
 const AnalyticsDashboard = lazy(() => import('./admin/AnalyticsDashboard'));
 const adminPath = /^\/admin\/analytics\/?$/.test(window.location.pathname);

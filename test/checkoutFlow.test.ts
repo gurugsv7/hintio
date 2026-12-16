@@ -50,6 +50,7 @@ function setup(options: { stalledSession?: boolean; stalledScript?: boolean; del
         setIsAuthModalOpen: () => {},
         setAuthIntent: () => {},
         debugLog: () => {},
+        reportWebError: () => {},
         missingSupabaseEnvVars: [],
         supabase: {
             auth: {

@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.99.1';
 import { accountReference, parseAnalyticsEvent } from '../_shared/analyticsContract.ts';
+import { classifyServerOnly, withErrorAlerts } from '../_shared/errorAlerts.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -25,7 +26,7 @@ async function readEvent(request: Request) {
     return parseAnalyticsEvent(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, size))));
 }
 
-Deno.serve(async request => {
+Deno.serve(withErrorAlerts('analytics', 'product-analytics', async request => {
     const origin = request.headers.get('origin');
     const headers = new Headers({ 'Cache-Control': 'no-store', Vary: 'Origin' });
     const reply = (status: number) => new Response(null, { status, headers });
@@ -68,4 +69,4 @@ Deno.serve(async request => {
     });
     if (error) return reply(503);
     return reply(data === true ? 204 : 429);
-});
+}, classifyServerOnly));

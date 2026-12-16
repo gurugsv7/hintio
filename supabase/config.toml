@@ -9,3 +9,46 @@ verify_jwt = false
 # The desktop gateway authenticates its own license and HGW- session tokens.
 [functions.managed-runtime]
 verify_jwt = false
+
+# Error reports from the desktop app and website (see report-error/index.ts).
+[functions.report-error]
+verify_jwt = false
+
+# These check their own credentials (Razorpay signatures, Supabase sessions, access keys), and are
+# deployed with JWT verification off. Listing them keeps a plain `supabase functions deploy` from
+# turning it on and refusing Razorpay's webhooks.
+[functions.razorpay-webhook]
+verify_jwt = false
+
+[functions.razorpay-test-webhook]
+verify_jwt = false
+
+[functions.create-razorpay-checkout]
+verify_jwt = false
+
+[functions.issue-paid-license]
+verify_jwt = false
+
+[functions.get-my-license]
+verify_jwt = false
+
+[functions.manage-billing]
+verify_jwt = false
+
+[functions.claim-trial-access]
+verify_jwt = false
+
+[functions.resolve-provider-secrets]
+verify_jwt = false
+
+[functions.test-create-razorpay-checkout]
+verify_jwt = false
+
+[functions.test-issue-paid-license]
+verify_jwt = false
+
+[functions.test-get-my-license]
+verify_jwt = false
+
+[functions.test-manage-billing]
+verify_jwt = false

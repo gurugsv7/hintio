@@ -1,3 +1,4 @@
+import { describeError, markReported, reportError } from './errorAlerts.ts';
 type Dependencies = { admin: any; env: (name: string) => string | undefined; trialsEnabled?: boolean };
 const origins = new Set(['https://www.hintio.tech', 'https://hintio.tech', 'http://localhost:3000', 'http://localhost:5174']);
 export function networkAddress(req: Request): string {
@@ -136,8 +137,9 @@ export function createTrialService({ admin, env, trialsEnabled = FREE_TRIALS_ENA
                 expires_at: d.expires_at,
                 interviews_remaining: d.interviews_remaining,
             });
-        } catch {
-            return reply({ error: 'Trial service is unavailable. Please retry.' }, 503);
+        } catch (error) {
+            void reportError({ source: 'trial', severity: 'error', code: 'claim-trial-access_unexpected', title: 'Trial claim failed unexpectedly', detail: describeError(error) });
+            return markReported(reply({ error: 'Trial service is unavailable. Please retry.' }, 503));
         }
     };
 }

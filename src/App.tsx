@@ -23,10 +23,14 @@ import { productionRelease } from './lib/productionRelease';
 import { previewRelease } from './lib/previewRelease';
 import { getTrialDeviceId } from './lib/trialDevice';
 import './marketing/account-dialogs.css';
+import { messageCode, reportWebError } from './lib/errorReports';
 
 declare global {
     interface Window {
-        Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
+        Razorpay?: new (options: Record<string, unknown>) => {
+            open: () => void;
+            on?: (event: 'payment.failed', handler: (response: { error?: Record<string, unknown> }) => void) => void;
+        };
     }
 }
 
@@ -57,6 +61,10 @@ export default function App() {
     const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
     const [isSigningIn, setIsSigningIn] = useState(false);
     const [authError, setAuthError] = useState<string | null>(null);
+    // Every sign-in, trial or key-recovery error the page shows is reported (once per message every 30 s).
+    useEffect(() => {
+        if (authError) reportWebError(`shown_error:${messageCode(authError)}`, `Website showed: ${authError}`, { severity: 'warning', message: authError });
+    }, [authError]);
     const [authIntent, setAuthIntent] = useState<AuthIntent>('download');
     const [isTrialModalOpen, setIsTrialModalOpen] = useState(false);
     const [trialKey, setTrialKey] = useState('');
@@ -282,8 +290,13 @@ export default function App() {
             if (paymentResponse) {
                 try {
                     key = await abortable(issuePaidLicenseKey(plan, paymentResponse), controller.signal);
-                } catch {
+                } catch (error) {
                     controller.signal.throwIfAborted();
+                    reportWebError('paid_issue_retrying', 'Paid key not issued right after payment; looking it up instead', {
+                        severity: 'warning',
+                        error,
+                        where: `${plan} ${pending.reference}`,
+                    });
                     key = await fetchPaidLicenseKey(plan, controller.signal);
                 }
             } else {
@@ -301,8 +314,14 @@ export default function App() {
             } catch {
                 /* Keep the delivered key visible. */
             }
-        } catch {
+        } catch (error) {
             // Keep the pending reference on navigation; mounting again resumes automatic lookup.
+            if (!controller.signal.aborted)
+                reportWebError('paid_delivery_failed', 'A paying customer has not received their key yet', {
+                    severity: 'critical',
+                    error,
+                    where: `${plan} ${pending.reference || 'no payment reference'}`,
+                });
         } finally {
             if (licenseRecoveryControllerRef.current === controller) {
                 licenseRecoveryControllerRef.current = null;
@@ -415,6 +434,7 @@ export default function App() {
                 debugLog('Razorpay script load result', { isScriptLoaded, hasRazorpay: Boolean(window.Razorpay) });
                 if (!isScriptLoaded || !window.Razorpay) {
                     debugLog('Checkout blocked: Razorpay script unavailable');
+                    reportWebError('checkout_script_failed', 'Razorpay checkout script did not load', { where: plan });
                     setIsCheckoutLoading(false);
                     setIsPaymentModalOpen(true);
                     return;
@@ -596,6 +616,11 @@ export default function App() {
 
                 if (checkoutError || !checkoutData?.keyId || (billingTestMode && !checkoutMatchesEnvironment(checkoutData.keyId, true))) {
                     debugLog('Checkout blocked: function returned error or missing keyId');
+                    reportWebError('checkout_create_failed', 'Checkout could not be created', {
+                        status: finalCheckoutStatus,
+                        message: String(checkoutErrorContext.body || checkoutError?.message || (checkoutData ? 'No Razorpay key in the answer' : 'No answer')).slice(0, 300),
+                        where: plan,
+                    });
                     setIsCheckoutLoading(false);
                     setIsPaymentModalOpen(true);
                     return;
@@ -646,11 +671,21 @@ export default function App() {
                 });
                 signal.throwIfAborted();
                 const razorpay = new window.Razorpay(options);
+                // A declined card or cancelled bank page: the customer can retry, but the owner should see it.
+                razorpay.on?.('payment.failed', response => {
+                    const e = response?.error || {};
+                    reportWebError('payment_failed', 'Razorpay payment failed', {
+                        severity: 'warning',
+                        message: [e.code, e.reason, e.description, e.step, e.source].filter(Boolean).map(String).join(' · ').slice(0, 300),
+                        where: plan,
+                    });
+                });
                 razorpay.open();
                 setIsCheckoutLoading(false);
                 debugLog('Checkout loading ended after razorpay.open()');
             }, CHECKOUT_TIMEOUT_MS);
-        } catch {
+        } catch (error) {
+            reportWebError('checkout_failed', 'Checkout failed before Razorpay opened', { error, where: plan });
             setIsPaymentModalOpen(true);
         } finally {
             checkoutInFlightRef.current = false;
