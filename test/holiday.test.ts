@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { PGlite } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { createBillingService, TERMS } from '../supabase/functions/_shared/billing';
 import { holidayEnds } from '../src/lib/holiday';
+import { newDatabase } from './support/database';
 
 test('the website and the server end the offer at the same moment', () => {
     assert.equal(Date.parse(TERMS.holidayEnds), holidayEnds);
@@ -57,7 +57,7 @@ const migration = (file: string) =>
         .join('\n');
 
 async function database() {
-    const db = new PGlite({ extensions: { pgcrypto } });
+    const db = await newDatabase({ extensions: { pgcrypto } });
     await db.exec(`create role anon; create role authenticated; create role service_role;
         create schema extensions; create extension pgcrypto with schema extensions;
         create schema auth; create table auth.users (id uuid primary key, email text, is_anonymous boolean default false);
@@ -125,7 +125,6 @@ test('trials: 3 sessions of 10 minutes, one per browser, five per network, revok
     await assert.rejects(claim(await user(), 6), /TRIAL_NETWORK_OR_DEVICE_USED/);
     await db.query(`update public.access_tokens set status = 'blocked', is_active = false where sold_to = $1`, [first]);
     await assert.rejects(claim(first, 1), /TRIAL_ENDED/);
-    await db.close();
 });
 
 test('a holiday payment grants 60 days, stacks on a second purchase and is withdrawn on refund', async () => {
@@ -158,5 +157,4 @@ test('a holiday payment grants 60 days, stacks on a second purchase and is withd
     await db.query('select public.record_billing_refund($1, $2)', ['pay_two', 204900]);
     const { rows } = await db.query<{ valid_until: string }>('select valid_until from public.licenses');
     assert.equal(days(String(new Date(rows[0].valid_until).toISOString())), 60);
-    await db.close();
 });

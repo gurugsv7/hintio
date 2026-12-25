@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { PGlite } from '@electric-sql/pglite';
+import { newDatabase } from './support/database';
 
 const sql = readFileSync(new URL('../supabase/migrations/20261216090000_error_alerts.sql', import.meta.url), 'utf8');
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -28,7 +28,7 @@ const live = `create role anon; create role authenticated; create role service_r
     create table cron.job_run_details (runid bigint, jobid bigint, status text, return_message text, end_time timestamptz default now());`;
 
 async function database() {
-    const db = new PGlite();
+    const db = await newDatabase();
     await db.exec(live);
     await db.exec(sql);
     const report = async (code: string, severity = 'error', extra: Record<string, string | null> = {}) => {
