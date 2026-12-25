@@ -196,11 +196,51 @@ test('Cloudflare whisper takes over when Nova-3 fails, times out or answers with
     }
 });
 
+const spent = { status: 429, retryAfter: '864' };
+
+test('with both daily limits spent a long piece goes to Cloudflare whisper before Nova-3', async t => {
+    const gw = await gateway(t, { turbo: spent, v3: spent });
+    const first = await gw.say({ seconds: 12 });
+    assert.deepEqual([first.text, first.order], [SPOKEN, ['turbo', 'v3', 'whisper']]);
+    assert.deepEqual((await gw.say({ seconds: 12 })).order, ['whisper'], 'and while the pauses last');
+    assert.deepEqual((await gw.say({ seconds: 10 })).order, ['whisper']);
+    assert.deepEqual((await gw.say({ seconds: 9.9 })).order, ['nova-3']);
+    assert.deepEqual((await gw.say({ seconds: 3 })).order, ['nova-3']);
+    assert.deepEqual((await gw.say({ seconds: 12, mimeType: 'audio/webm' })).order, ['nova-3'], 'the length of other formats is unknown');
+});
+
+test('long pieces stay on Nova-3 unless both Groq models are out for the day', async t => {
+    const short = { status: 429, retryAfter: '6' };
+    for (const [turbo, v3] of [[short, short], [spent, short], [short, spent], [{ status: 429, retryAfter: '60' }, spent], [{ status: 429 }, spent], [spent, { status: 403 }], [spent, { status: 500 }], [{ status: 500 }, spent]] as const) {
+        const gw = await gateway(t, { turbo, v3 });
+        assert.equal((await gw.say({ seconds: 12 })).order.at(-1), 'nova-3', JSON.stringify([turbo, v3]));
+        t.mock.restoreAll();
+    }
+    const gw = await gateway(t, { turbo: spent, v3: spent });
+    await gw.say({ seconds: 12 });
+    gw.wait(864);
+    gw.replies.turbo = { status: 500 };
+    assert.deepEqual((await gw.say({ seconds: 12 })).order, ['turbo', 'nova-3'], 'the pauses are over');
+    Object.assign(gw.replies, { turbo: spent, v3: { status: 403 } });
+    assert.deepEqual((await gw.say({ seconds: 12 })).order, ['turbo', 'v3', 'nova-3'], 'a refused model is not a spent one');
+});
+
+test('when whisper goes first and fails or hangs Nova-3 still answers in time', async t => {
+    for (const whisper of [{ status: 500 }, { status: 429 }, { body: '{}' }, { hang: true }]) {
+        const gw = await gateway(t, { turbo: spent, v3: spent, whisper, 'nova-3': { ms: 5_900 } });
+        const { text, order, tookMs } = await gw.say({ seconds: 15 });
+        assert.deepEqual([text, order], [SPOKEN, ['turbo', 'v3', 'whisper', 'nova-3']]);
+        assert.ok(tookMs < 12_000, `took ${tookMs} ms`);
+        t.mock.restoreAll();
+    }
+});
+
 test('when every provider fails the caller gets the Groq status, or 502 when Groq never answered', async t => {
     const down = { v3: { status: 403 }, 'nova-3': { status: 429 }, whisper: { status: 429 } };
     for (const [turbo, status] of [[{ status: 429, retryAfter: '864' }, 429], [{ status: 401 }, 401], [{ status: 500 }, 500], [{ hang: true }, 502]] as const) {
         const gw = await gateway(t, { turbo, ...down });
         assert.equal((await gw.say()).status, status);
+        assert.equal((await gw.say({ seconds: 12 })).status, status);
         assert.equal(gw.codes().at(-1), 'speech_failed');
         t.mock.restoreAll();
     }
@@ -225,8 +265,8 @@ test('HINTIO_SPEECH_PRIMARY=cloudflare asks Cloudflare first and Groq only when 
     gw.replies.turbo = { status: 429, retryAfter: '864' };
     assert.deepEqual((await gw.say()).order, ['nova-3', 'whisper', 'turbo', 'v3']);
     gw.replies.v3 = { status: 429, retryAfter: '864' };
-    const spent = await gw.say();
-    assert.deepEqual([spent.status, spent.order], [429, ['nova-3', 'whisper', 'v3', 'turbo']]);
+    const last429 = await gw.say();
+    assert.deepEqual([last429.status, last429.order], [429, ['nova-3', 'whisper', 'v3', 'turbo']]);
 });
 
 test('without Cloudflare settings the Groq answer stands', async t => {
