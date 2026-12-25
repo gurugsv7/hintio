@@ -142,24 +142,6 @@ function serviceClient() {
     });
 }
 const envSpeechKey = () => (Deno.env.get('HINTIO_MANAGED_GROQ_API_KEY') || Deno.env.get('GROQ_API_KEY') || '').trim();
-async function speechKey(client: ReturnType<typeof serviceClient>, row?: Record<string, unknown>) {
-    const env = envSpeechKey();
-    if (env) return env;
-    // Legacy company-issued managed configuration only; never borrow customer/BYOK keys.
-    if (row?.provider_mode === 'managed' && row.groq_api_key) return String(row.groq_api_key);
-    const r = await client
-        .from('provider_secrets')
-        .select('groq_api_key')
-        .eq('provider_mode', 'managed')
-        .eq('metadata->>issued_for', 'free_download')
-        .not('groq_api_key', 'is', null)
-        .neq('groq_api_key', '')
-        .order('updated_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-    if (r.error) throw new Error('configuration');
-    return String(r.data?.groq_api_key || '');
-}
 // Groq's limits apply to the whole organization. When it answers 429, log which limit tripped
 // (its rate-limit headers carry no secrets) so the right one can be raised.
 function logRateLimit(provider: string, response: Response) {
@@ -337,11 +319,6 @@ Deno.serve(async (req: Request) => {
         const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
         const client = serviceClient();
         const ip = (req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for') || 'unknown').split(',')[0].trim();
-        async function limit(id: string, n: number, seconds: number) {
-            const r = await client.rpc('enforce_access_token_rate_limit', { p_identifier: id, p_max_attempts: n, p_window_seconds: seconds });
-            if (r.error) throw new Error('limiter');
-            return r.data === true;
-        }
         const openaiCredentialSource =
             ['HINTIO_MANAGED_OPENAI_API_KEY', 'HINTIO_MANAGED_OPENAI_API_KEYS', 'OPENAI_API_KEY', 'OPENAI_API_KEYS'].find(k =>
                 (Deno.env.get(k) || '').trim()
@@ -358,23 +335,40 @@ Deno.serve(async (req: Request) => {
         const model = (Deno.env.get('HINTIO_MANAGED_OPENAI_MODEL') || 'gpt-6-luna').trim();
         if (p.operation === 'status' || p.operation === 'session') {
             keyHash = await hash(credential);
-            if (!(await limit('gateway-auth-ip:' + (await hash(ip)), 45, 60)) || !(await limit('gateway-auth:' + keyHash, 12, 300))) {
+            // One database trip for every key check (see managed_runtime_key_check): both rate limits, the
+            // key format, the key itself, and whether a company speech key exists. No key comes back.
+            const r = await client.rpc('managed_runtime_key_check', {
+                p_ip_hash: await hash(ip),
+                p_key_hash: keyHash,
+                p_access_token: credential,
+                p_has_speech_key: !!envSpeechKey(),
+            });
+            // The rate limits run first, so a call that fails outright never got past them.
+            if (r.error) throw new Error('limiter');
+            const row = r.data as {
+                status?: string;
+                failed_step?: string;
+                expires_at: string;
+                max_interviews: number;
+                interviews_used: number;
+                speech_ready?: boolean;
+            } | null;
+            if (row?.status === 'limited') {
                 alert('warning', 'key_rate_limited', 'Too many key checks from one key or network');
                 return json({ error: 'Too many attempts' }, 429);
             }
-            if (!/^[A-Za-z0-9_-]{6,256}$/.test(credential) || credential.startsWith('HGW-')) {
+            if (row?.status === 'malformed') {
                 alert('warning', 'key_malformed', 'Access key refused: not a valid key format');
                 return json({ error: 'Access denied' }, 401);
             }
-            const r = await client.rpc('resolve_provider_secrets', { access_token: credential });
-            if (r.error) throw new Error('access');
-            let row = Array.isArray(r.data) ? r.data[0] : r.data;
+            if (row?.status !== 'ok' && row?.status !== 'no_row')
+                throw new Error(row?.failed_step === 'configuration' ? 'configuration' : 'access');
             // An idempotent retry may be the final trial credit. start_managed_runtime checks it under lock.
-            if (!row && p.operation === 'status') {
+            if (row.status === 'no_row' && p.operation === 'status') {
                 alert('warning', 'key_refused', 'Access key refused: unknown, expired or used up');
                 return json({ error: 'Invalid, expired or exhausted access' }, 403);
             }
-            const speech = await speechKey(client, row);
+            const speech = row.speech_ready === true;
             if (!openai.length || !speech) {
                 alert('critical', 'no_provider_keys', 'Sessions cannot start: OpenAI or Groq key missing on the gateway', `openai keys: ${openai.length}, speech key: ${speech ? 'yes' : 'no'}`);
                 return json({ error: 'Managed service unavailable. No session credit consumed.' }, 503);
@@ -419,7 +413,7 @@ Deno.serve(async (req: Request) => {
                     openaiModel: model,
                     creditConsumed: true,
                     secretsIssued: false,
-                    maxInterviews: row?.max_interviews ?? 0,
+                    maxInterviews: row.max_interviews ?? 0,
                     metadata: { sessionTimeoutMs: Math.max(1, Date.parse(started.data.expiresAt) - Date.now()) },
                 },
             });
