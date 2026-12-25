@@ -1,6 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const { packagerConfig } = require('../forge.config');
+
+// The engine pdf-parse loads when the caller does not choose one.
+const pdfEngine = fs.readFileSync(require.resolve('pdf-parse/lib/pdf-parse.js'), 'utf8').match(/version: '(v[\d.]+)'/)[1];
 
 test('desktop release excludes the website, local data, credentials, and development artifacts', () => {
     const ignored = file => packagerConfig.ignore.some(pattern => pattern.test(file));
@@ -16,6 +20,10 @@ test('desktop release excludes the website, local data, credentials, and develop
         '/supabase',
         '/test',
         '/scripts',
+        '/audit',
+        '/audit/.cache/speech/clip.pcm',
+        '/node_modules/pdf-parse/test',
+        '/node_modules/pdf-parse/lib/pdf.js/v2.0.550',
         '/signing.pfx',
     ]) {
         assert.equal(ignored(file), true, `${file} must not ship`);
@@ -26,6 +34,9 @@ test('desktop release excludes the website, local data, credentials, and develop
         '/src/storage.js',
         '/src/components/app/HintioApp.js',
         '/node_modules/dotenv/lib/main.js',
+        '/node_modules/pdf-parse/lib/pdf-parse.js',
+        '/node_modules/pdf-parse/lib/pdf.js',
+        `/node_modules/pdf-parse/lib/pdf.js/${pdfEngine}/build/pdf.js`,
         '/src/assets/logo.ico',
         '/package.json',
         '/LICENSE',
