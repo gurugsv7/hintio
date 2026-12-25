@@ -10,7 +10,7 @@
         "clean": "rm -rf dist",
         "lint": "tsc --noEmit",
         "typecheck": "tsc --noEmit",
-        "test": "tsx --test test/*.test.ts",
+        "test": "node --import tsx --test --experimental-test-isolation=none test/*.test.ts",
         "preview:worker": "npm run build && wrangler dev",
         "deploy": "npm run build && wrangler deploy"
     },
