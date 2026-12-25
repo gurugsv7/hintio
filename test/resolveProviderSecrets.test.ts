@@ -3,12 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import * as errorAlerts from '../supabase/functions/_shared/errorAlerts.ts';
-import * as trialCredentials from '../supabase/functions/_shared/trialCredentials.ts';
 
 type Sent = { url: string; headers: Headers; body: Record<string, unknown> };
 
-// Runs the real function with a stand-in for Deno, the database and the network.
-async function call(body: string, headers: Record<string, string> = {}, databaseDown = false) {
+// Runs the real function with a stand-in for Deno and the network.
+async function call(body: string, headers: Record<string, string> = {}, gatewayDown = false) {
     const sent: Sent[] = [];
     const pending: Promise<unknown>[] = [];
     let handler!: (req: Request) => Promise<Response>;
@@ -19,14 +18,14 @@ async function call(body: string, headers: Record<string, string> = {}, database
     g.EdgeRuntime = { waitUntil: (task: Promise<unknown>) => pending.push(task) };
     globalThis.fetch = (async (url: string, init: RequestInit) => {
         sent.push({ url, headers: new Headers(init.headers), body: JSON.parse(String(init.body)) });
+        if (gatewayDown && url.endsWith('/managed-runtime')) throw new TypeError('down');
         return url.endsWith('/managed-runtime') ? Response.json({ error: 'refused' }, { status: 403 }) : new Response(null, { status: 200 });
     }) as typeof fetch;
     try {
         const source = readFileSync(new URL('../supabase/functions/resolve-provider-secrets/index.ts', import.meta.url), 'utf8');
         const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
-        const createClient = () => ({ rpc: async () => (databaseDown ? { error: { message: 'down' } } : { data: true }) });
-        const modules: Record<string, unknown> = { '../_shared/errorAlerts.ts': errorAlerts, '../_shared/trialCredentials.ts': trialCredentials };
-        new Function('require', 'exports', outputText)((name: string) => modules[name] ?? { createClient }, {});
+        const modules: Record<string, unknown> = { '../_shared/errorAlerts.ts': errorAlerts };
+        new Function('require', 'exports', outputText)((name: string) => modules[name], {});
         const response = await handler(
             new Request('https://x/resolve-provider-secrets', { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body })
         );
@@ -51,10 +50,10 @@ test('a broken request is answered 400 and raises no alert', async () => {
 });
 
 test('a real outage still alerts, unless the request is marked as a test', async () => {
-    const outage = await call('{"consume":true}', desktop, true);
+    const outage = await call('{"consume":false}', desktop, true);
     assert.equal(outage.status, 503);
     assert.deepEqual(outage.reports.map(r => r.body.p_severity), ['error']);
-    const marked = await call('{"consume":true}', { ...desktop, 'X-Hintio-Audit': '1' }, true);
+    const marked = await call('{"consume":false}', { ...desktop, 'X-Hintio-Audit': '1' }, true);
     assert.equal(marked.status, 503);
     assert.deepEqual(marked.reports.map(r => r.body.p_severity), ['test']);
 });
