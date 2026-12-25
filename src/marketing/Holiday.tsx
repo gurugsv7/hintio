@@ -54,7 +54,13 @@ export function HolidayBanner({ onOpen }: { onOpen: () => void }) {
 
 export function HolidayOffer({ busy, onBuy, onRecover }: { busy: boolean; onBuy: () => void; onRecover: () => void }) {
     const currency = useCurrency();
-    if (!useHoliday()) return null;
+    // Passes outlast the offer, so their owners still need this link. Later passes stack, so it has no end date.
+    if (!useHoliday())
+        return (
+            <button type="button" className="plan-recover holiday-recover" onClick={onRecover}>
+                Bought the holiday offer? Retrieve holiday key <ArrowUpRight size={13} />
+            </button>
+        );
     const usd = currency === 'USD';
     return (
         <section className="holiday-offer" aria-labelledby="holiday-offer-title">
