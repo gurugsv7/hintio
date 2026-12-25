@@ -57,4 +57,4 @@ Final Store identity, certification, WACK and Store-delivered runtime checks rem
 
 ## Managed provider bootstrap
 
-resolve-provider-secrets checks configured GPT and speech services before consuming credit. Managed paid keys can use the company-managed speech environment or an existing company-issued managed trial service record; BYOK/customer/manual records are excluded from that fallback. Live GPT and synthetic speech HTTP checks passed. The QA keys were retired afterward, with one QA session and zero customer sessions consumed. Paid session metadata is bounded by the paid expiry.
+resolve-provider-secrets serves app versions up to 1.0.4. It still checks access keys, but answers 426 UPDATE_REQUIRED when a session is started, without using a credit. Later versions use managed-runtime.
