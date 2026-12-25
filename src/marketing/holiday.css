@@ -149,6 +149,9 @@
     margin: 0;
     color: #fff;
 }
+.holiday-recover {
+    margin: 0 auto 52px;
+}
 @media (max-width: 600px) {
     .holiday-offer {
         padding: 20px;
