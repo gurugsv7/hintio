@@ -244,12 +244,16 @@ export default function App({ path }: { path?: string }) {
         licenseRecoveryInFlightRef.current = true;
         const controller = new AbortController();
         licenseRecoveryControllerRef.current = controller;
-        const pending = { plan, reference: paymentResponse?.razorpay_payment_id || pendingLicense?.reference || '' };
-        setPendingLicense(pending);
-        try {
-            rememberPendingLicense(pending, window.localStorage, window.sessionStorage);
-        } catch {
-            /* Storage may be unavailable. */
+        const earlier = pendingLicense?.plan === plan ? pendingLicense.reference : '';
+        const pending = { plan, reference: paymentResponse?.razorpay_payment_id || earlier };
+        // Only a payment blocks further purchases. Asking for a key proves nothing, so it is not remembered.
+        if (pending.reference) {
+            setPendingLicense(pending);
+            try {
+                rememberPendingLicense(pending, window.localStorage, window.sessionStorage);
+            } catch {
+                /* Storage may be unavailable. */
+            }
         }
         setIsPendingLicenseOpen(true);
         setIsRecoveringLicense(true);
@@ -277,11 +281,14 @@ export default function App({ path }: { path?: string }) {
             setIsPaidLicenseCopied(false);
             setIsPendingLicenseOpen(false);
             setIsPaidLicenseModalOpen(true);
-            setPendingLicense(null);
-            try {
-                forgetPendingLicense(window.localStorage, window.sessionStorage);
-            } catch {
-                /* Keep the delivered key visible. */
+            // Finding another plan's key leaves a payment that is still waiting for its own.
+            if (pending.reference || !pendingLicense) {
+                setPendingLicense(null);
+                try {
+                    forgetPendingLicense(window.localStorage, window.sessionStorage);
+                } catch {
+                    /* Keep the delivered key visible. */
+                }
             }
         } catch (error) {
             // Keep the pending reference on navigation; mounting again resumes automatic lookup.
@@ -312,6 +319,11 @@ export default function App({ path }: { path?: string }) {
         // Resume once after a reload; the lookup continues until delivery or unmount.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+
+    // Closing the panel ends a search that has no payment behind it, so it cannot swallow a later purchase.
+    useEffect(() => {
+        if (!isPendingLicenseOpen && !pendingLicense) licenseRecoveryControllerRef.current?.abort();
+    }, [isPendingLicenseOpen, pendingLicense]);
 
     const handleRecoverLicense = async (plan: Plan, resumeSignal?: AbortSignal) => {
         setAuthError(null);

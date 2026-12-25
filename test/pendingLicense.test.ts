@@ -46,6 +46,8 @@ test('recovery hints exclude keys, signatures and credentials and reject invalid
     assert.deepEqual(JSON.parse(persistent.getItem('hintio_pending_license')!), { plan: 'monthly', reference: 'DEMO-PAID' });
     persistent.setItem('hintio_pending_license', '{"plan":"admin","reference":"DEMO"}');
     assert.equal(readPendingLicense(persistent), null);
+    persistent.setItem('hintio_pending_license', '{"plan":"monthly","reference":""}');
+    assert.equal(readPendingLicense(persistent), null, 'a request for a key without a payment must not block buying');
     persistent.setItem('hintio_pending_license', 'broken json');
     assert.equal(readPendingLicense(persistent), null);
 });
