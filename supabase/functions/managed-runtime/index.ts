@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.99.1';
-import { describeError, reportError, scrub, type Severity } from '../_shared/errorAlerts.ts';
+import { describeError, reportError, scrub } from '../_shared/errorAlerts.ts';
+import { providerError, transcribe, type Alert } from '../_shared/speech.ts';
 
 const cors = {
     'Access-Control-Allow-Origin': '*',
@@ -159,149 +160,6 @@ async function speechKey(client: ReturnType<typeof serviceClient>, row?: Record<
         .maybeSingle();
     if (r.error) throw new Error('configuration');
     return String(r.data?.groq_api_key || '');
-}
-// Groq's limits apply to the whole organization. When it answers 429, log which limit tripped
-// (its rate-limit headers carry no secrets) so the right one can be raised.
-function logRateLimit(provider: string, response: Response) {
-    const details: Record<string, string> = {};
-    response.headers.forEach((value, name) => {
-        if (name === 'retry-after' || name.startsWith('x-ratelimit-')) details[name] = value;
-    });
-    console.warn(`[speech] ${provider} rate limited (${response.status})`, JSON.stringify(details));
-    return Object.entries(details)
-        .map(([name, value]) => `${name.replace('x-ratelimit-', '')}=${value}`)
-        .join(' ');
-}
-type Alert = (severity: Severity, code: string, title: string, detail?: string) => void;
-// The provider's own error text (never the audio or prompt), shortened.
-async function providerError(response: Response) {
-    const text = await response.text().catch(() => '');
-    try {
-        const e = JSON.parse(text);
-        const err = e?.error ?? e?.errors?.[0] ?? e;
-        return scrub([err?.type, err?.code].filter(Boolean).join('/') + (err?.message ? ': ' + err.message : ''), 400) || scrub(text, 400);
-    } catch {
-        return scrub(text, 400);
-    }
-}
-
-// Groq's refusals come in streaks (its limits are per minute, hour and day). While one lasts, speech
-// goes to Cloudflare first instead of paying a refused Groq round trip for every piece. The pause is
-// kept per gateway instance, and instances are short-lived, so it is best effort and capped at a minute.
-let groqPausedUntil = 0;
-function pauseGroq(response: Response) {
-    const seconds = Number(response.headers.get('retry-after'));
-    groqPausedUntil = Date.now() + Math.min(seconds > 0 ? seconds * 1000 : 20_000, 60_000);
-}
-
-async function transcribeOnGroq(
-    key: string,
-    audio: Uint8Array,
-    mimeType: string,
-    language: string,
-    alert: Alert,
-    tried: string[]
-): Promise<Response | null> {
-    const form = new FormData();
-    form.append('file', new Blob([audio], { type: mimeType }), 'audio.' + (mimeType === 'audio/wav' ? 'wav' : 'webm'));
-    form.append('model', 'whisper-large-v3-turbo');
-    form.append('response_format', 'text');
-    form.append('language', language.split('-')[0]);
-    try {
-        const response = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-            method: 'POST',
-            headers: { Authorization: 'Bearer ' + key },
-            body: form,
-            // Groq answers a full 30 s piece in under 2 s. Past this, Cloudflare is the faster answer.
-            signal: AbortSignal.timeout(15_000),
-        });
-        tried.push(`groq ${response.status}`);
-        if (response.status === 429) {
-            alert('warning', 'groq_rate_limited', 'Groq refused speech (rate limit), using the backup', logRateLimit('groq', response));
-            pauseGroq(response);
-        } else if (!response.ok) {
-            const detail = await providerError(response.clone());
-            if (response.status === 401 || response.status === 403) alert('critical', 'groq_key_rejected', 'Groq rejected the speech API key', detail);
-            else alert('error', `groq_${response.status}`, `Groq speech failed (${response.status})`, detail);
-        }
-        return response;
-    } catch (error) {
-        console.warn('[speech] groq unreachable or timed out');
-        tried.push('groq unreachable');
-        alert('warning', 'groq_unreachable', 'Groq speech unreachable or timed out', describeError(error, 200));
-        return null;
-    }
-}
-
-// Free overflow for speech on Cloudflare Workers AI, used only when CLOUDFLARE_ACCOUNT_ID and
-// CLOUDFLARE_AI_TOKEN are set. Deepgram Nova-3 answers in about 0.4 s. Whisper takes about 2 s and is
-// kept only for audio Nova-3 rejects, such as a language it does not support. Both draw on the
-// account's free daily Workers AI allowance; once it is spent Cloudflare refuses, and the caller sees
-// the original "busy". Any unexpected answer counts as a failure.
-async function transcribeOnCloudflare(
-    audio: Uint8Array,
-    audioBase64: string,
-    mimeType: string,
-    language: string,
-    alert: Alert,
-    tried: string[]
-): Promise<string | null> {
-    const account = (Deno.env.get('CLOUDFLARE_ACCOUNT_ID') || '').trim();
-    const token = (Deno.env.get('CLOUDFLARE_AI_TOKEN') || '').trim();
-    if (!/^[a-f0-9]{32}$/.test(account) || !token) {
-        tried.push('cloudflare not configured');
-        return null;
-    }
-    const lang = language.split('-')[0];
-    const run = (model: string, contentType: string, body: BodyInit, timeoutMs: number) =>
-        fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`, {
-            method: 'POST',
-            headers: { Authorization: 'Bearer ' + token, 'Content-Type': contentType },
-            body,
-            signal: AbortSignal.timeout(timeoutMs),
-        });
-    // deno-lint-ignore no-explicit-any
-    const attempts: Array<{ name: string; send: () => Promise<Response>; read: (body: any) => unknown }> = [
-        {
-            name: 'nova-3',
-            send: () => run(`@cf/deepgram/nova-3?smart_format=true&language=${encodeURIComponent(lang)}`, mimeType, audio, 6_000),
-            read: body => body?.result?.results?.channels?.[0]?.alternatives?.[0]?.transcript,
-        },
-        {
-            name: 'whisper',
-            send: () => run('@cf/openai/whisper-large-v3-turbo', 'application/json', JSON.stringify({ audio: audioBase64, language: lang }), 10_000),
-            read: body => body?.result?.text,
-        },
-    ];
-    for (const { name, send, read } of attempts) {
-        try {
-            const response = await send();
-            tried.push(`${name} ${response.status}`);
-            if (!response.ok) {
-                const limits = response.status === 429 ? logRateLimit(`cloudflare ${name}`, response) : '';
-                if (response.status !== 429) console.warn(`[speech] cloudflare ${name} failed (${response.status})`);
-                const detail = [limits, await providerError(response)].filter(Boolean).join(' · ');
-                if (response.status === 429)
-                    alert('error', `cloudflare_${name}_429`, `Cloudflare ${name} refused speech (free daily allowance used up?)`, detail);
-                else if (response.status === 401 || response.status === 403)
-                    alert('critical', 'cloudflare_token_rejected', 'Cloudflare rejected the Workers AI token', detail);
-                else alert('warning', `cloudflare_${name}_${response.status}`, `Cloudflare ${name} speech failed (${response.status})`, detail);
-                continue;
-            }
-            const text = read(await response.json());
-            if (typeof text === 'string') {
-                console.log(`[speech] served by cloudflare ${name}`);
-                return text.trim();
-            }
-            console.warn(`[speech] cloudflare ${name} returned no transcript`);
-            alert('warning', `cloudflare_${name}_empty`, `Cloudflare ${name} answered without a transcript`);
-        } catch (error) {
-            console.warn(`[speech] cloudflare ${name} unreachable or timed out`);
-            tried.push(`${name} unreachable`);
-            alert('warning', `cloudflare_${name}_unreachable`, `Cloudflare ${name} unreachable or timed out`, describeError(error, 200));
-        }
-    }
-    return null;
 }
 
 Deno.serve(async (req: Request) => {
@@ -513,26 +371,7 @@ Deno.serve(async (req: Request) => {
             const binary = atob(p.audio);
             const bytes = new Uint8Array(binary.length);
             for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-            // Groq is first: it is free and fast. Cloudflare goes first while Groq is refusing, or for
-            // everyone when the HINTIO_SPEECH_PRIMARY secret is "cloudflare" (for a Groq outage, or a test).
-            const cloudflareFirst =
-                Date.now() < groqPausedUntil || (Deno.env.get('HINTIO_SPEECH_PRIMARY') || '').trim() === 'cloudflare';
-            let text: string | null = null;
-            let groq: Response | null = null;
-            const tried: string[] = [];
-            if (cloudflareFirst) text = await transcribeOnCloudflare(bytes, p.audio, p.mimeType, p.language, alert, tried);
-            if (text === null) {
-                groq = await transcribeOnGroq(key, bytes, p.mimeType, p.language, alert, tried);
-                if (!groq?.ok && !cloudflareFirst) text = await transcribeOnCloudflare(bytes, p.audio, p.mimeType, p.language, alert, tried);
-            }
-            if (text !== null) {
-                await groq?.body?.cancel();
-                upstream = new Response(text, { status: 200 });
-            } else {
-                upstream = groq ?? new Response(null, { status: 502 });
-                if (!upstream.ok)
-                    alert('error', 'speech_failed', 'Speech failed on every provider: the user got no transcript', `${p.language} · ${tried.join(' → ')}`);
-            }
+            upstream = await transcribe(key, bytes, p.audio, p.mimeType, p.language, alert);
         }
         // Provider error payloads and arbitrary upstream headers never reach the client.
         if (!upstream.ok) {
