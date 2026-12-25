@@ -43,6 +43,14 @@ for (const isRecovering of [true, false]) {
         assert.match(markup, isRecovering ? /keep checking/ : /Automatic checks will resume/);
     });
 }
+test('looking for a key without a known payment does not claim one was received', () => {
+    const markup = renderToStaticMarkup(
+        createElement(PendingLicenseModal, { isOpen: true, isRecovering: true, reference: '', onDownload: noop, onClose: noop })
+    );
+    assert.doesNotMatch(markup, /Payment received/);
+    assert.match(markup, /If you already paid, do not pay again/);
+    assert.match(markup, /close this and choose a plan/);
+});
 test('closed key dialogs render no key or dialog content', () => {
     const markup = renderToStaticMarkup(
         createElement(PaidLicenseModal, {
