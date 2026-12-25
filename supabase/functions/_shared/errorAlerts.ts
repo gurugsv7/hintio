@@ -130,18 +130,22 @@ async function errorMessage(response: Response): Promise<string> {
 
 // Wraps a Deno.serve handler: a crash is reported as critical (and answered 500), and an error response is
 // reported when classify gives it a severity. `name` is the function's slug, used in the code and title.
+// `heedAuditMark` stores errors from requests marked X-Hintio-Audit: 1 as tests, which are never sent. Anyone can
+// send that header, so leave it off for payments and trials.
 export function withErrorAlerts(
     source: string,
     name: string,
     handler: (req: Request) => Response | Promise<Response>,
-    classify: Classify
+    classify: Classify,
+    { heedAuditMark = false }: { heedAuditMark?: boolean } = {}
 ): (req: Request) => Promise<Response> {
     return async (req: Request) => {
+        const audit = heedAuditMark && req.headers.get('x-hintio-audit') === '1';
         let response: Response;
         try {
             response = await handler(req);
         } catch (error) {
-            void reportError({ source, severity: 'critical', code: `${name}_crashed`, title: `${name} crashed`, detail: describeError(error) });
+            void reportError({ source, severity: audit ? 'test' : 'critical', code: `${name}_crashed`, title: `${name} crashed`, detail: describeError(error) });
             return new Response(JSON.stringify({ error: 'Service temporarily unavailable. Please retry.' }), {
                 status: 500,
                 headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' },
@@ -153,7 +157,7 @@ export function withErrorAlerts(
             if (severity)
                 void reportError({
                     source,
-                    severity,
+                    severity: audit ? 'test' : severity,
                     code: `${name}_${response.status}${message ? ':' + slug(message) : ''}`,
                     title: `${name} answered ${response.status}${message ? ': ' + message : ''}`,
                     context: { method: req.method },

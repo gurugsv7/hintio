@@ -120,7 +120,12 @@ Deno.serve(withErrorAlerts('gateway', 'resolve-provider-secrets', async req => {
             joined.set(c, offset);
             offset += c.length;
         }
-        const p = JSON.parse(new TextDecoder().decode(joined));
+        let p;
+        try {
+            p = JSON.parse(new TextDecoder().decode(joined));
+        } catch {
+            return reply({ error: 'Invalid request', secretsIssued: false }, 400); // The sender's mistake, not an outage.
+        }
         if (!p || typeof p !== 'object' || Array.isArray(p) || (p.consume !== undefined && typeof p.consume !== 'boolean'))
             return reply({ error: 'Invalid request', secretsIssued: false }, 400);
         const auth = req.headers.get('authorization') || '';
@@ -137,7 +142,12 @@ Deno.serve(withErrorAlerts('gateway', 'resolve-provider-secrets', async req => {
         if (p.consume !== true) {
             const result = await fetch(url + '/functions/v1/managed-runtime', {
                 method: 'POST',
-                headers: { Authorization: auth, apikey: anon, 'Content-Type': 'application/json' },
+                headers: {
+                    Authorization: auth,
+                    apikey: anon,
+                    'Content-Type': 'application/json',
+                    ...(req.headers.get('x-hintio-audit') === '1' ? { 'X-Hintio-Audit': '1' } : {}),
+                },
                 body: JSON.stringify({ operation: 'status' }),
                 signal: AbortSignal.timeout(15000),
             });
@@ -233,4 +243,4 @@ Deno.serve(withErrorAlerts('gateway', 'resolve-provider-secrets', async req => {
         if (error instanceof TrialCredentialError) return reply({ error: error.message, code: error.code, secretsIssued: false }, 503);
         return reply({ error: 'Invalid request or unavailable access service', secretsIssued: false }, 503);
     }
-}, classifyServerOnly));
+}, classifyServerOnly, { heedAuditMark: true }));
