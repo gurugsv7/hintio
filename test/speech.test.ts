@@ -2,7 +2,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 
 type Speech = typeof import('../supabase/functions/_shared/speech.ts');
-type Service = 'turbo' | 'nova-3' | 'whisper';
+type Service = 'turbo' | 'v3' | 'nova-3' | 'whisper';
 type Reply = { status?: number; retryAfter?: string; body?: string; ms?: number; hang?: boolean };
 type Replies = Partial<Record<Service, Reply>>;
 
@@ -12,6 +12,7 @@ const ACCOUNT = 'a'.repeat(32);
 const SPOKEN = 'the words the person said';
 const answers: Record<Service, string> = {
     turbo: SPOKEN,
+    v3: SPOKEN,
     'nova-3': JSON.stringify({ result: { results: { channels: [{ alternatives: [{ transcript: ` ${SPOKEN} ` }] }] } } }),
     whisper: JSON.stringify({ result: { text: SPOKEN } }),
 };
@@ -42,7 +43,8 @@ async function gateway(t: TestContext, replies: Replies = {}, settings: Record<s
     t.after(() => void delete g.Deno);
 
     t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-        const service: Service = url.startsWith('https://api.groq.com/') ? 'turbo' : url.includes('/nova-3') ? 'nova-3' : 'whisper';
+        const model = init.body instanceof FormData ? init.body.get('model') : null;
+        const service: Service = model === 'whisper-large-v3-turbo' ? 'turbo' : model === 'whisper-large-v3' ? 'v3' : url.includes('/nova-3') ? 'nova-3' : 'whisper';
         const call = { service, url, init, timeoutMs: limits.get(init.signal!)!, cancelled: false };
         calls.push(call);
         const { status = 200, retryAfter, body, ms = 200, hang } = replies[service] ?? {};
@@ -115,15 +117,61 @@ test('a rejected key or a Groq error goes to Cloudflare Nova-3 and does not paus
     }
 });
 
-test('after a 429 speech skips Groq for as long as it asks, up to 15 minutes', async t => {
+test('after both Groq models answer 429 speech skips Groq for as long as it asks, up to 15 minutes', async t => {
     for (const [retryAfter, pause] of [['864', 864], ['999999', 900], ['6', 6], [undefined, 20], ['soon', 20], ['0', 20], ['-5', 20]] as const) {
-        const gw = await gateway(t, { turbo: { status: 429, retryAfter }, 'nova-3': { ms: 0 } });
-        assert.deepEqual((await gw.say()).order, ['turbo', 'nova-3'], `retry-after ${retryAfter}`);
+        const gw = await gateway(t, { turbo: { status: 429, retryAfter, ms: 0 }, v3: { status: 429, retryAfter, ms: 0 }, 'nova-3': { ms: 0 } });
+        assert.deepEqual((await gw.say()).order, ['turbo', 'v3', 'nova-3'], `retry-after ${retryAfter}`);
         gw.wait(pause - 0.001);
         assert.deepEqual((await gw.say()).order, ['nova-3'], `still paused, retry-after ${retryAfter}`);
         gw.wait(0.001);
-        assert.deepEqual((await gw.say()).order, ['turbo', 'nova-3'], `pause over, retry-after ${retryAfter}`);
-        assert.deepEqual(gw.codes(), ['groq_rate_limited', 'groq_rate_limited']);
+        assert.deepEqual((await gw.say()).order, ['turbo', 'v3', 'nova-3'], `pause over, retry-after ${retryAfter}`);
+        assert.deepEqual(gw.codes(), ['groq_rate_limited', 'groq_v3_rate_limited', 'groq_rate_limited', 'groq_v3_rate_limited']);
+        t.mock.restoreAll();
+    }
+});
+
+test('when turbo is rate limited the larger Groq model answers and Cloudflare is not asked', async t => {
+    const gw = await gateway(t, { turbo: { status: 429, retryAfter: '864' } });
+    const { text, order, calls } = await gw.say();
+    assert.deepEqual([text, order], [SPOKEN, ['turbo', 'v3']]);
+    assert.ok(calls[0].cancelled, 'the refused answer is let go');
+    assert.equal(calls[1].url, calls[0].url);
+    assert.equal(((calls[1].init.body as FormData).get('file') as File).size, 96_044);
+    assert.deepEqual(gw.alerts.map(a => [a.severity, a.code]), [['warning', 'groq_rate_limited']]);
+    assert.ok(gw.logs.includes('[speech] served by groq whisper-large-v3'));
+    assert.deepEqual((await gw.say()).order, ['v3'], 'turbo is paused, v3 is not');
+});
+
+test('each Groq model has its own pause', async t => {
+    const gw = await gateway(t, { turbo: { status: 429, retryAfter: '6' }, v3: { status: 429, retryAfter: '864' } });
+    await gw.say();
+    gw.wait(7);
+    assert.deepEqual((await gw.say()).order, ['turbo', 'nova-3'], 'only v3 is still paused');
+    Object.assign(gw.replies, { turbo: { status: 429, retryAfter: '864' }, v3: { status: 429, retryAfter: '6' } });
+    await gw.restart();
+    await gw.say();
+    gw.wait(7);
+    assert.deepEqual((await gw.say()).order, ['v3', 'nova-3'], 'only turbo is still paused');
+});
+
+test('a project that does not allow the larger model gets its own warning, not the rejected key alert', async t => {
+    const gw = await gateway(t, { turbo: { status: 429, retryAfter: '6' }, v3: { status: 403 } });
+    const { text, order } = await gw.say();
+    assert.deepEqual([text, order], [SPOKEN, ['turbo', 'v3', 'nova-3']]);
+    assert.deepEqual(gw.alerts.map(a => [a.severity, a.code]), [['warning', 'groq_rate_limited'], ['warning', 'groq_v3_not_allowed']]);
+    gw.wait(890);
+    assert.deepEqual((await gw.say()).order, ['turbo', 'nova-3'], 'v3 is left alone for 15 minutes');
+    gw.wait(10);
+    assert.deepEqual((await gw.say()).order, ['turbo', 'v3', 'nova-3']);
+});
+
+test('when the larger model fails or hangs Cloudflare still answers in time', async t => {
+    for (const [v3, code] of [[{ status: 500 }, 'groq_v3_500'], [{ status: 401 }, 'groq_key_rejected'], [{ hang: true }, 'groq_v3_unreachable']] as const) {
+        const gw = await gateway(t, { turbo: { status: 429, retryAfter: '864' }, v3, 'nova-3': { ms: 5_900 } });
+        const { text, order, tookMs } = await gw.say();
+        assert.deepEqual([text, order], [SPOKEN, ['turbo', 'v3', 'nova-3']]);
+        assert.ok(tookMs < 12_000, `took ${tookMs} ms`);
+        assert.deepEqual(gw.codes(), ['groq_rate_limited', code]);
         t.mock.restoreAll();
     }
 });
@@ -149,7 +197,7 @@ test('Cloudflare whisper takes over when Nova-3 fails, times out or answers with
 });
 
 test('when every provider fails the caller gets the Groq status, or 502 when Groq never answered', async t => {
-    const down = { 'nova-3': { status: 429 }, whisper: { status: 429 } };
+    const down = { v3: { status: 403 }, 'nova-3': { status: 429 }, whisper: { status: 429 } };
     for (const [turbo, status] of [[{ status: 429, retryAfter: '864' }, 429], [{ status: 401 }, 401], [{ status: 500 }, 500], [{ hang: true }, 502]] as const) {
         const gw = await gateway(t, { turbo, ...down });
         assert.equal((await gw.say()).status, status);
@@ -159,7 +207,7 @@ test('when every provider fails the caller gets the Groq status, or 502 when Gro
 });
 
 test('a paused Groq is still asked once when Cloudflare fails too', async t => {
-    const gw = await gateway(t, { turbo: { status: 429, retryAfter: '864' } });
+    const gw = await gateway(t, { turbo: { status: 429, retryAfter: '864' }, v3: { status: 429, retryAfter: '864' } });
     await gw.say();
     Object.assign(gw.replies, { turbo: {}, 'nova-3': { status: 500 }, whisper: { status: 500 } });
     const { text, order } = await gw.say();
@@ -174,12 +222,17 @@ test('HINTIO_SPEECH_PRIMARY=cloudflare asks Cloudflare first and Groq only when 
     gw.replies.turbo = { status: 500 };
     const last = await gw.say();
     assert.deepEqual([last.status, last.order], [500, ['nova-3', 'whisper', 'turbo']]);
+    gw.replies.turbo = { status: 429, retryAfter: '864' };
+    assert.deepEqual((await gw.say()).order, ['nova-3', 'whisper', 'turbo', 'v3']);
+    gw.replies.v3 = { status: 429, retryAfter: '864' };
+    const spent = await gw.say();
+    assert.deepEqual([spent.status, spent.order], [429, ['nova-3', 'whisper', 'v3', 'turbo']]);
 });
 
 test('without Cloudflare settings the Groq answer stands', async t => {
-    const gw = await gateway(t, { turbo: { status: 429, retryAfter: '6' } }, { CLOUDFLARE_ACCOUNT_ID: '' });
+    const gw = await gateway(t, { turbo: { status: 429, retryAfter: '6' }, v3: { status: 429 } }, { CLOUDFLARE_ACCOUNT_ID: '' });
     const { status, order } = await gw.say();
-    assert.deepEqual([status, order], [429, ['turbo']]);
+    assert.deepEqual([status, order], [429, ['turbo', 'v3']]);
 });
 
 test('alerts and logs never carry the audio, the transcript or a key', async t => {
@@ -187,6 +240,7 @@ test('alerts and logs never carry the audio, the transcript or a key', async t =
     for (const replies of [
         {},
         { turbo: { status: 429, retryAfter: '864' } },
+        { turbo: { status: 429 }, v3: { status: 403, body: JSON.stringify({ error: { message: `Blocked for ${KEY}` } }) } },
         { turbo: { status: 401, body: JSON.stringify({ error: { message: `Invalid key ${KEY}` } }) }, 'nova-3': { status: 500 } },
         { turbo: { hang: true }, 'nova-3': { status: 429 }, whisper: { status: 403 } },
     ] as Replies[]) {
