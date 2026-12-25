@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { productionRelease } from '../src/lib/productionRelease';
 import { previewRelease } from '../src/lib/previewRelease';
+import { abortable, withDeadline } from '../src/lib/checkoutReliability';
 const source = fs.readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
 const parsed = ts.createSourceFile('App.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 // Trial-flow tests below exercise the preserved claim path as if trials were reopened.
@@ -21,7 +22,7 @@ function actualFunction(name: string, context: Record<string, unknown>) {
     const compiled = ts.transpileModule(`const fn=${declaration.initializer!.getText(parsed)};fn;`, {
         compilerOptions: { target: ts.ScriptTarget.ES2022 },
     }).outputText;
-    return vm.runInNewContext(compiled, { trackWebEvent: () => {}, productionRelease: trialsOn, ...context });
+    return vm.runInNewContext(compiled, { trackWebEvent: () => {}, productionRelease: trialsOn, abortable, withDeadline, ...context });
 }
 test('stable installer download opens 1.0.21 and the SmartScreen install guide', () => {
     const opened: unknown[][] = [];
@@ -60,6 +61,36 @@ test('signed-out trial user is asked to sign in before a key is claimed', async 
     });
     await click();
     assert.equal(auth, true);
+});
+test('a session check that fails shows a retry message instead of doing nothing', async () => {
+    let error: unknown;
+    let auth = false;
+    const click = actualFunction('handleDownloadClick', {
+        setAuthError: (value: unknown) => (error = value),
+        setAuthIntent: () => {},
+        supabase: { auth: { getSession: async () => Promise.reject(new Error('offline')) } },
+        setIsAuthModalOpen: (value: boolean) => (auth = value),
+        claimTrialAndDownload: () => assert.fail('No session'),
+    });
+    await click();
+    assert.equal(error, 'Could not check sign-in. Please retry.');
+    assert.equal(auth, true);
+});
+test('a failed Google redirect reopens the dialog with the reason and stops the spinner', async () => {
+    const state: Record<string, unknown> = {};
+    const oauth = actualFunction('startGoogleSignIn', {
+        URL,
+        Error,
+        authIntent: 'download',
+        setAuthError: (value: unknown) => (state.error = value),
+        setIsAuthModalOpen: (value: unknown) => (state.auth = value),
+        setIsSigningIn: (value: unknown) => (state.busy = value),
+        AUTH_INTENT_STORAGE_KEY: 'hintio_auth_intent',
+        window: { localStorage: { setItem: () => { throw new Error('storage blocked'); } }, location: { href: 'https://www.hintio.tech/', assign: () => {} } },
+        supabase: { auth: { signInWithOAuth: async () => Promise.reject(new Error('Network down')) } },
+    });
+    await oauth();
+    assert.deepEqual(state, { error: 'Network down', auth: true, busy: false });
 });
 test('signed-in trial user goes to key issuance', async () => {
     let claims = 0;

@@ -42,9 +42,6 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
         <>
             <section className="wrap pricing-page" aria-labelledby="pricing-title">
                 <header className="pricing-intro">
-                    <span className="pricing-kicker">
-                        <i /> HINTIO DESKTOP ACCESS
-                    </span>
                     <h1 id="pricing-title">
                         Choose your <span>Hintio plan.</span>
                     </h1>
@@ -109,7 +106,7 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
                             {checkoutLoading ? 'Opening checkout…' : 'Choose monthly'}
                             <ArrowUpRight size={18} />
                         </button>
-                        <p className="plan-signin">Sign in with Google before secure checkout</p>
+                        <p className="plan-signin">Sign in with Google first</p>
                         <ul className="plan-features">
                             <li>
                                 <Check />
@@ -151,7 +148,7 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
                             {checkoutLoading ? 'Opening checkout…' : 'Choose yearly'}
                             <ArrowUpRight size={18} />
                         </button>
-                        <p className="plan-signin">Sign in with Google before secure checkout</p>
+                        <p className="plan-signin">Sign in with Google first</p>
                         <ul className="plan-features">
                             <li>
                                 <Check />
@@ -222,7 +219,6 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
             </section>
             <section className="pricing-questions wrap" aria-labelledby="pricing-questions-title">
                 <div>
-                    <span className="pricing-kicker">A FEW USEFUL DETAILS</span>
                     <h2 id="pricing-questions-title">
                         Plan details
                         <br />
@@ -260,7 +256,7 @@ export default function PricingPage({ onDownload, onUpgrade, onRecover, onMacDow
                     <details>
                         <summary>Can I recover a key or ask about a refund?</summary>
                         <p>
-                            Use the monthly or yearly key-recovery link above with the same Google account used at checkout. For payment or refund
+                            Use the key-recovery link under your plan above with the same Google account used at checkout. For payment or refund
                             help, contact <a href="mailto:admin@builtbygsv.in">admin@builtbygsv.in</a>. Applicable statutory rights still apply.
                         </p>
                     </details>

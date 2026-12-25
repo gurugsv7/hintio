@@ -6,21 +6,6 @@
     text-align: center;
     margin: 0 auto 58px;
 }
-.pricing-kicker {
-    display: inline-flex;
-    align-items: center;
-    gap: 9px;
-    font-size: 11px;
-    font-weight: 750;
-    letter-spacing: 0.12em;
-    color: var(--muted);
-}
-.pricing-kicker i {
-    width: 8px;
-    height: 8px;
-    background: var(--acid);
-    box-shadow: 0 0 0 1px #10162512;
-}
 .hintio-site .pricing-intro h1 {
     font-size: clamp(36px, 4.15vw, 60px);
     letter-spacing: -0.055em;
@@ -75,7 +60,7 @@
     flex-wrap: wrap;
     gap: 6px;
     color: var(--muted);
-    font-size: 10px;
+    font-size: 13px;
     font-weight: 650;
     letter-spacing: 0.025em;
 }
@@ -101,7 +86,7 @@
     font-variant-numeric: lining-nums;
 }
 .plan-price > span {
-    font-size: 13px;
+    font-size: 14px;
     color: var(--muted);
     white-space: nowrap;
 }
@@ -111,7 +96,7 @@
 .hintio-site .plan-description {
     margin-top: 21px;
     margin-bottom: 25px;
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.7;
     min-height: 44px;
 }
@@ -126,7 +111,7 @@
     justify-content: space-between;
     align-items: center;
     gap: 8px;
-    font-size: 13px !important;
+    font-size: 14px !important;
     font-weight: 750 !important;
     border-radius: 9px;
     transition:
@@ -159,7 +144,7 @@
     border-top: 1px solid #1016251a;
     display: grid;
     gap: 13px;
-    font-size: 12px;
+    font-size: 14px;
 }
 .plan-features li {
     display: flex;
@@ -180,7 +165,7 @@
     color: var(--acid);
 }
 .hintio-site .plan-footnote {
-    font-size: 10px;
+    font-size: 13px;
     line-height: 1.7;
     margin-top: auto;
     padding-top: 8px;
@@ -195,7 +180,7 @@
     color: inherit;
     background: none;
     border: 0;
-    font-size: 10px !important;
+    font-size: 13px !important;
     text-decoration: underline;
     text-underline-offset: 3px;
 }
@@ -204,7 +189,7 @@
     color: #3e4a1b;
     border-radius: 4px;
     padding: 3px 6px;
-    font-size: 9px;
+    font-size: 12px;
 }
 .plan-assistant {
     height: 29px;
@@ -221,7 +206,7 @@
     display: flex;
     align-items: center;
     gap: 5px;
-    font-size: 12px;
+    font-size: 14px;
     font-weight: 700;
 }
 .plan-assistant-wave {
@@ -264,13 +249,13 @@
 }
 .pricing-shared strong {
     display: block;
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 700;
 }
 .pricing-shared small {
     display: block;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 13px;
     margin-top: 3px;
 }
 .pricing-existing {
@@ -279,7 +264,7 @@
     justify-content: center;
     flex-wrap: wrap;
     gap: 9px;
-    font-size: 12px;
+    font-size: 14px;
     padding: 26px 0;
     color: var(--muted);
 }
@@ -297,7 +282,7 @@
     background: none;
     color: var(--muted);
     padding: 3px 0 3px 18px;
-    font-size: 11px;
+    font-size: 13px;
     text-decoration: underline;
     text-underline-offset: 3px;
 }
@@ -309,10 +294,10 @@
     gap: 20px;
 }
 .pricing-compatibility strong {
-    font-size: 12px;
+    font-size: 14px;
 }
 .hintio-site .pricing-compatibility p {
-    font-size: 11px;
+    font-size: 13px;
     line-height: 1.7;
     max-width: 900px;
 }
@@ -344,7 +329,7 @@
     padding-right: 20px;
 }
 .hintio-site .pricing-answers p {
-    font-size: 13px;
+    font-size: 14px;
     padding: 13px 16px 0 0;
 }
 .pricing-answers a {
@@ -364,7 +349,7 @@
         font-size: 40px;
     }
     .plan-label {
-        font-size: 9px;
+        font-size: 12px;
     }
     .pricing-shared {
         padding: 22px 18px;
@@ -405,20 +390,20 @@
         min-height: 0;
     }
     .plan-label {
-        font-size: 11px;
-    }
-    .plan-features {
         font-size: 13px;
     }
+    .plan-features {
+        font-size: 14px;
+    }
     .hintio-site .plan-footnote {
-        font-size: 11px;
+        font-size: 13px;
     }
     .plan-recover {
-        font-size: 11px !important;
+        font-size: 13px !important;
     }
     .plan-assistant-status {
         display: inline;
-        font-size: 9px;
+        font-size: 12px;
         color: #b7c2d8;
     }
     .pricing-shared {
@@ -435,7 +420,7 @@
         font-size: 14px;
     }
     .pricing-shared small {
-        font-size: 12px;
+        font-size: 14px;
     }
     .pricing-compatibility {
         grid-template-columns: 1fr;
@@ -473,7 +458,7 @@
 }
 
 .hintio-site .plan-signin {
-    font-size: 10px;
+    font-size: 13px;
     text-align: center;
     margin: 9px 0 0;
     color: var(--muted);

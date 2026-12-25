@@ -1,14 +1,14 @@
 {
     "$schema": "node_modules/wrangler/config-schema.json",
-    // Hintio website: a static Vite SPA served by Workers Static Assets.
+    // Hintio website: prerendered Vite pages served by Workers Static Assets.
     // There is no Worker script; Cloudflare serves dist/ directly.
     "name": "hintio",
     "compatibility_date": "2026-11-01",
     "assets": {
         "directory": "./dist",
-        // Unknown paths (/download, /pricing, /admin/analytics, ...) return index.html,
-        // replacing the per-route rewrites that vercel.json used.
-        "not_found_handling": "single-page-application"
+        // The build writes one HTML file per page (dist/pricing.html answers /pricing).
+        // Anything else gets dist/404.html with a real 404 status.
+        "not_found_handling": "404-page"
     },
     // Production domain. Uncomment once the hintio.tech zone is active on this Cloudflare account.
     // "routes": [{ "pattern": "www.hintio.tech", "custom_domain": true }],

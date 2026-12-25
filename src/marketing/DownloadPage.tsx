@@ -2,6 +2,7 @@ import { ArrowUpRight, Download, Monitor } from 'lucide-react';
 import { productionRelease } from '../lib/productionRelease';
 import { previewRelease } from '../lib/previewRelease';
 import SendToLaptop from './SendToLaptop';
+import { PageLink } from './ui';
 
 // A preview is only worth offering while it is newer than the stable release.
 export function isNewerVersion(candidate: string, current: string) {
@@ -17,7 +18,7 @@ export default function DownloadPage({ onDownload, onPreviewDownload }: { onDown
     return (
         <div className="wrap download-page">
             <header className="page-hero">
-                <span className="eyebrow">WINDOWS DESKTOP APP</span>
+                <span className="eyebrow">Windows desktop app</span>
                 <h1>Download Hintio</h1>
                 <p>Download Hintio for Windows, open the app, and enter your access key to start a session.</p>
             </header>
@@ -70,12 +71,12 @@ export default function DownloadPage({ onDownload, onPreviewDownload }: { onDown
                 </article>
             </section>
             <div className="download-build-links download-help">
-                <a href="/get-started">
+                <PageLink to="/get-started">
                     Installation and setup <ArrowUpRight size={14} aria-hidden="true" />
-                </a>
-                <a href="/pricing">
+                </PageLink>
+                <PageLink to="/pricing">
                     Get or recover an access key <ArrowUpRight size={14} aria-hidden="true" />
-                </a>
+                </PageLink>
             </div>
         </div>
     );

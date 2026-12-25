@@ -173,7 +173,7 @@ Deno.serve(withErrorAlerts('gateway', 'resolve-provider-secrets', async req => {
             if (r.error) throw new Error('limiter');
             return r.data === true;
         }
-        const ip = (req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip') || 'unknown').split(',')[0].trim();
+        const ip = (req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for') || 'unknown').split(',')[0].trim();
         const tokenHash = await hash(token);
         if (!(await limit('gateway-auth-ip:' + (await hash(ip)), 45, 60)) || !(await limit('gateway-auth:' + tokenHash, 12, 300)))
             return reply({ error: 'Too many attempts', secretsIssued: false }, 429);

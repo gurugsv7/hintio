@@ -22,3 +22,7 @@ test('the guide does not assign one shortcut to conflicting actions', () => {
         assert.equal(new Set(combinations).size, combinations.length);
     }
 });
+
+test('the guide lists the question key added in 1.0.20', () => {
+    assert.deepEqual(shortcuts.find(item => item.action === 'Mark a question')?.keys, ['F9']);
+});

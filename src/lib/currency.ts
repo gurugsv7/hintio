@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
 // Display currency for prices. Visitors in India see rupees; everyone else sees approximate US dollars.
 // Checkout (Razorpay) always charges in INR, so the USD figures are the INR prices converted at about ₹92 per dollar.
@@ -71,16 +71,23 @@ function detectCurrency(): Promise<Currency | null> {
     return pending;
 }
 
+const listeners = new Set<() => void>();
+let shown: Currency | null = null;
+
+function subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+}
+
+// The prerendered pages show rupees. The visitor's own currency replaces them as soon as the page starts.
 export function useCurrency(): Currency {
-    const [currency, setCurrency] = useState<Currency>(guessCurrency);
+    const currency = useSyncExternalStore(subscribe, () => (shown ??= guessCurrency()), () => 'INR' as const);
     useEffect(() => {
-        let live = true;
-        detectCurrency().then(found => {
-            if (live && found) setCurrency(found);
+        void detectCurrency().then(found => {
+            if (!found || found === shown) return;
+            shown = found;
+            for (const listener of listeners) listener();
         });
-        return () => {
-            live = false;
-        };
     }, []);
     return currency;
 }

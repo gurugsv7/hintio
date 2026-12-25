@@ -53,10 +53,10 @@ function DialogFrame({
                         aria-modal="true"
                         aria-labelledby={titleId}
                         aria-describedby={description ? descriptionId : undefined}
-                        initial={{ opacity: 0, y: reducedMotion ? 0 : 12 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: reducedMotion ? 0 : 5 }}
-                        transition={{ duration: reducedMotion ? 0 : 0.2, ease: 'easeOut' }}
+                        initial={{ opacity: 0, y: reducedMotion ? 0 : 36, scale: reducedMotion ? 1 : 0.96 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: reducedMotion ? 0 : 10, scale: reducedMotion ? 1 : 0.98, transition: { duration: reducedMotion ? 0 : 0.14 } }}
+                        transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 32 }}
                     >
                         <header className="account-header">
                             <Wordmark />
@@ -126,7 +126,7 @@ export function AuthGateModal({
         <DialogFrame
             open={isOpen}
             onClose={onClose}
-            label="YOUR ACCOUNT"
+            label="Your account"
             title={recovering ? 'Welcome back. Get your key.' : buying ? 'Sign in to get your key.' : 'Sign in for your free trial.'}
             description={
                 recovering
@@ -147,7 +147,7 @@ export function AuthGateModal({
                     {buying ? '↗' : '↓'}
                 </div>
                 <div>
-                    <span>{buying ? 'YOUR SELECTED ACCESS' : 'YOUR FREE TRIAL'}</span>
+                    <span>{buying ? 'Your selected access' : 'Your free trial'}</span>
                     <strong>{buying ? plan : 'Hintio for Windows'}</strong>
                 </div>
                 <span className="intent-detail">{buying ? 'Desktop app' : 'Windows installer'}</span>
@@ -182,12 +182,12 @@ export function AuthGateModal({
 
 function AccessKey({ value, isCopied, onCopy, label }: { value: string; isCopied: boolean; onCopy: () => void; label: string }) {
     return (
-        <div className="access-key-ticket">
+        <div className="access-key-ticket" data-copied={isCopied || undefined}>
             <div className="access-key-label">
                 <span>{label}</span>
-                <span>DESKTOP ACCESS</span>
+                <span>Desktop access</span>
             </div>
-            <code aria-label="Your access key">{value}</code>
+            <code aria-label="Your access key" data-ph-mask className="ph-no-capture">{value}</code>
             <button className="account-copy" onClick={onCopy}>
                 {isCopied ? <Check size={17} /> : <Copy size={17} />}
                 <span aria-live="polite">{isCopied ? 'Key copied' : 'Copy access key'}</span>
@@ -215,7 +215,7 @@ export function TrialKeyModal({
         <DialogFrame
             open={isOpen}
             onClose={onClose}
-            label="TRIAL ACCESS"
+            label="Trial access"
             tone="key"
             title="Your free trial key is ready."
             description="Three sessions, up to 10 minutes each. Save your key before continuing."
@@ -226,7 +226,7 @@ export function TrialKeyModal({
                 </>
             }
         >
-            <AccessKey value={trialKey} isCopied={isCopied} onCopy={onCopy} label="TRIAL KEY" />
+            <AccessKey value={trialKey} isCopied={isCopied} onCopy={onCopy} label="Trial key" />
             <p className="account-key-note">
                 Save your key for later. You can retrieve it again using “Try Hintio free” with the same Google account.
             </p>
@@ -261,7 +261,7 @@ export function PaidLicenseModal({
         <DialogFrame
             open={isOpen}
             onClose={onClose}
-            label="PAYMENT COMPLETE"
+            label="Payment complete"
             tone="key"
             title="Your access key is ready."
             description="Save your access key, then paste it into the desktop app to start a session."
@@ -274,15 +274,15 @@ export function PaidLicenseModal({
                 </>
             }
         >
-            <AccessKey value={licenseKey} isCopied={isCopied} onCopy={onCopy} label={plan === 'monthly' ? 'MONTHLY PRO KEY' : plan === 'yearly' ? 'YEARLY PRO KEY' : 'HOLIDAY PASS KEY'} />
+            <AccessKey value={licenseKey} isCopied={isCopied} onCopy={onCopy} label={plan === 'monthly' ? 'Monthly Pro key' : plan === 'yearly' ? 'Yearly Pro key' : 'Holiday pass key'} />
             <div className="key-next-step">
-                <span>01</span>
+                <span>1</span>
                 <p>
                     <strong>Copy your key.</strong> Keep it somewhere private.
                 </p>
             </div>
             <div className="key-next-step">
-                <span>02</span>
+                <span>2</span>
                 <p>
                     <strong>Open Hintio.</strong> Paste it into the Access Token field.
                 </p>
@@ -304,7 +304,7 @@ export function MacComingSoonModal({ isOpen, onClose }: { isOpen: boolean; onClo
         <DialogFrame
             open={isOpen}
             onClose={onClose}
-            label="PLATFORM AVAILABILITY"
+            label="Platforms"
             title="No Mac installer is available yet."
             description="We currently offer a Windows installer. There is no Mac download or confirmed release date."
         >
@@ -333,7 +333,7 @@ export function PaymentSupportModal({ isOpen, onClose }: { isOpen: boolean; onCl
         <DialogFrame
             open={isOpen}
             onClose={onClose}
-            label="CHECKOUT HELP"
+            label="Checkout help"
             title="Checkout couldn’t open."
             description="We couldn’t start the payment window. Close this panel and try again, or contact us if it keeps happening."
             footer={<span>Have a payment reference? Keep it handy when contacting support.</span>}
@@ -346,7 +346,7 @@ export function PaymentSupportModal({ isOpen, onClose }: { isOpen: boolean; onCl
                 </div>
             </div>
             <div className="account-actions">
-                <a className="account-primary" href="https://wa.me/9174448865095" target="_blank" rel="noopener noreferrer">
+                <a className="account-primary" href="https://wa.me/918438365095" target="_blank" rel="noopener noreferrer">
                     Contact support <ArrowUpRight size={18} />
                 </a>
                 <button className="account-secondary" onClick={onClose}>
@@ -374,10 +374,10 @@ export function PendingLicenseModal({
         <DialogFrame
             open={isOpen}
             onClose={onClose}
-            label="PAYMENT RECEIVED"
+            label="Payment received"
             title="Retrieving your access key."
             description="Do not pay again. You can download Hintio while we retrieve your key. Keep this tab open; your key will appear here when it’s ready."
-            footer={<span>{reference ? `Payment reference: ${reference}` : 'Your key is linked to the account you paid with.'}</span>}
+            footer={<span data-ph-mask>{reference ? `Payment reference: ${reference}` : 'Your key is linked to the account you paid with.'}</span>}
         >
             <div className="checkout-help" role="status" aria-live="polite">
                 {isRecovering ? <Loader2 className="account-spin" size={22} /> : <Check size={22} />}
@@ -395,7 +395,7 @@ export function PendingLicenseModal({
                     Download for Windows <Download size={18} />
                 </button>
             </div>
-            <a className="account-recovery-support" href="https://wa.me/9174448865095" target="_blank" rel="noopener noreferrer">
+            <a className="account-recovery-support" href="https://wa.me/918438365095" target="_blank" rel="noopener noreferrer">
                 Contact support <ArrowUpRight size={18} />
             </a>
         </DialogFrame>
@@ -456,7 +456,7 @@ export function InstallGuideModal({ release, onClose }: { release: InstallGuideR
         <DialogFrame
             open={release !== null}
             onClose={onClose}
-            label="INSTALL ON WINDOWS"
+            label="Install on Windows"
             title="Your download has started."
             description="The Hintio installer isn’t signed yet, so Windows may warn you before it opens. Here’s how to continue."
             footer={

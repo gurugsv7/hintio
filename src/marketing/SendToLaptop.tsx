@@ -1,10 +1,12 @@
 import { useState } from 'react';
+import { useHydrated } from '../lib/browserState';
 import { currentCampaign, isPhone, laptopLink } from '../lib/campaign';
 
 // Shown to phone visitors, who cannot install the Windows app on the device in their hand.
 export default function SendToLaptop() {
     const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
-    if (typeof navigator === 'undefined' || typeof window === 'undefined' || !isPhone(navigator.userAgent)) return null;
+    const hydrated = useHydrated();
+    if (!hydrated || !isPhone(navigator.userAgent)) return null;
 
     const link = laptopLink(currentCampaign());
     const message = `Hintio for Windows, open this on your laptop: ${link}`;

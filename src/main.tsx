@@ -1,7 +1,8 @@
 import { lazy, StrictMode, Suspense } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createRoot, hydrateRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { readPendingLicense } from './lib/pendingLicense';
 import { billingTestMode } from './lib/supabase';
 import { installWebErrorReporting } from './lib/errorReports';
 
@@ -10,7 +11,7 @@ installWebErrorReporting();
 const AnalyticsDashboard = lazy(() => import('./admin/AnalyticsDashboard'));
 const adminPath = /^\/admin\/analytics\/?$/.test(window.location.pathname);
 
-createRoot(document.getElementById('root')!).render(
+const site = (
     <StrictMode>
         {!adminPath && billingTestMode && (
             <div
@@ -27,3 +28,16 @@ createRoot(document.getElementById('root')!).render(
         ) : <App />}
     </StrictMode>
 );
+
+// Someone waiting for a paid key opens on a dialog that is not in the prerendered page, so their page is drawn from scratch.
+function waitingForKey() {
+    try {
+        return Boolean(readPendingLicense(localStorage, sessionStorage));
+    } catch {
+        return false;
+    }
+}
+
+const root = document.getElementById('root')!;
+if (root.hasChildNodes() && !adminPath && !waitingForKey()) hydrateRoot(root, site);
+else createRoot(root).render(site);

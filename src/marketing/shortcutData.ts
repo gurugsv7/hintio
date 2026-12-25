@@ -8,6 +8,12 @@ export interface Shortcut {
 }
 export const shortcuts: Shortcut[] = [
     {
+        keys: ['F9'],
+        action: 'Mark a question',
+        detail: 'Press when someone starts asking and again when they finish. Hintio uses F9 only while a session is running.',
+        group: 'Capture',
+    },
+    {
         keys: ['Ctrl', 'Enter'],
         action: 'Analyze one screen',
         detail: 'During a live session. On the home screen, this starts your session instead.',
@@ -16,7 +22,7 @@ export const shortcuts: Shortcut[] = [
     {
         keys: ['Ctrl', 'Shift', 'Enter'],
         action: 'Add a screenshot to the batch',
-        detail: 'Collect up to three screenshots. The third sends automatically; the batch also sends after 20 seconds.',
+        detail: 'Collect up to three screenshots. The third sends automatically. Two screenshots send after 20 seconds; a single one is dropped.',
         group: 'Capture',
     },
     { keys: ['Ctrl', 'Shift', 'F'], action: 'Send the batch early', detail: 'Capture at least two screens first.', group: 'Capture' },
@@ -63,4 +69,3 @@ export function platformKeys(shortcut: Shortcut, platform: 'windows' | 'mac'): s
     if (platform === 'windows') return shortcut.keys;
     return shortcut.macKeys ?? shortcut.keys.map(key => (key === 'Ctrl' ? 'Cmd' : key === 'Alt' ? 'Option' : key));
 }
-export const profiles = ['Job Interview', 'Technical Interview', 'Sales Call', 'Business Meeting', 'Presentation', 'Negotiation', 'Exam Prep'];

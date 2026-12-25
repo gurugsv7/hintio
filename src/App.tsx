@@ -4,7 +4,7 @@ import type { Plan } from './lib/holiday';
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { supabase, missingSupabaseEnvVars, billingTestMode } from './lib/supabase';
 import { billingTestUrl, checkoutMatchesEnvironment } from './lib/billingTestRouting';
 import { readPendingLicense, rememberPendingLicense, forgetPendingLicense, pendingPaymentReference, type PendingLicense } from './lib/pendingLicense';
@@ -48,7 +48,7 @@ import {
 
 import { trackWebEvent } from './lib/productAnalytics';
 
-export default function App() {
+export default function App({ path }: { path?: string }) {
     const windowsDownloadUrl = productionRelease.windowsDownloadUrl;
     const defaultSupabaseUrl = 'https://vsybqtunyuanxspxhzue.supabase.co';
     const supabaseFunctionsBaseUrl = import.meta.env.VITE_SUPABASE_URL || defaultSupabaseUrl;
@@ -141,25 +141,6 @@ export default function App() {
         };
     }, [hasOpenDialog, isTrialModalOpen]);
 
-    const debugLog = (...args: unknown[]) => {
-        void args;
-    };
-
-    useEffect(() => {
-        debugLog('App mounted', {
-            href: window.location.href,
-            origin: window.location.origin,
-            pathname: window.location.pathname,
-            search: window.location.search,
-            hash: window.location.hash,
-            host: window.location.host,
-            hostname: window.location.hostname,
-            port: window.location.port,
-            isDev: import.meta.env.DEV,
-            storedIntent: window.localStorage.getItem(AUTH_INTENT_STORAGE_KEY),
-        });
-    }, []);
-
     const loadRazorpayScript = () => {
         checkoutScriptLoaderRef.current ??= createCheckoutScriptLoader({
             isReady: () => Boolean(window.Razorpay),
@@ -169,42 +150,32 @@ export default function App() {
         return checkoutScriptLoaderRef.current();
     };
 
-    useEffect(() => {
-        const preload = () => {
-            void loadRazorpayScript();
-        };
-
-        if ('requestIdleCallback' in window) {
-            const idleCallbackId = (window as Window & { requestIdleCallback: (callback: () => void) => number }).requestIdleCallback(preload);
-            return () => {
-                const idleWindow = window as Window & {
-                    cancelIdleCallback?: (id: number) => void;
-                };
-                idleWindow.cancelIdleCallback?.(idleCallbackId);
-            };
-        }
-
-        const timeoutId = globalThis.setTimeout(preload, 250);
-        return () => globalThis.clearTimeout(timeoutId);
-    }, []);
-
     const downloadAfterTrialKey = () => {
         setIsTrialModalOpen(false);
         setIsKeyCopied(false);
         triggerDownload(authIntent === 'download_preview' ? 'preview' : 'production');
     };
 
+    // Without clipboard permission the key is selected instead, so Ctrl+C still works.
+    const copyKey = async (key: string) => {
+        try {
+            await navigator.clipboard.writeText(key);
+            return true;
+        } catch {
+            const shown = document.querySelector('.access-key-ticket code');
+            if (shown) window.getSelection()?.selectAllChildren(shown);
+            return false;
+        }
+    };
+
     const handleCopyTrialKey = async () => {
-        if (!trialKey) return;
-        await navigator.clipboard.writeText(trialKey);
-        setIsKeyCopied(true);
+        if (trialKey) setIsKeyCopied(await copyKey(trialKey));
     };
 
     const triggerDownload = (channel: 'preview' | 'production' = 'production') => {
         const release = channel === 'preview' ? previewRelease : productionRelease;
         const url = channel === 'preview' ? previewRelease.windowsDownloadUrl : windowsDownloadUrl;
         trackWebEvent('download_clicked', channel);
-        debugLog('triggerDownload called', { url });
         window.open(url, '_blank', 'noopener,noreferrer');
         // The installer is unsigned, so walk people through the Windows SmartScreen prompt.
         setInstallGuide({ version: release.version, windowsDownloadUrl: url, checksumUrl: release.checksumUrl });
@@ -260,9 +231,7 @@ export default function App() {
     };
 
     const handleCopyPaidLicenseKey = async () => {
-        if (!paidLicenseKey) return;
-        await navigator.clipboard.writeText(paidLicenseKey);
-        setIsPaidLicenseCopied(true);
+        if (paidLicenseKey) setIsPaidLicenseCopied(await copyKey(paidLicenseKey));
     };
 
     // A paid customer can keep using the page while the existing issuer/webhook finishes.
@@ -377,24 +346,15 @@ export default function App() {
         setIsCheckoutLoading(true);
         try {
             await withDeadline(async signal => {
-                debugLog('startRazorpayCheckout invoked', { plan, href: window.location.href });
                 if (!supabase) {
-                    debugLog('startRazorpayCheckout blocked: supabase not configured', { missingSupabaseEnvVars });
                     setAuthError(`Supabase is not configured. Missing: ${missingSupabaseEnvVars.join(', ')}`);
                     setIsAuthModalOpen(true);
                     return;
                 }
 
-                const { data: sessionData, error: sessionError } = await abortable(supabase.auth.getSession(), signal);
-                debugLog('startRazorpayCheckout getSession result', {
-                    hasSession: Boolean(sessionData.session),
-                    sessionError: sessionError?.message ?? null,
-                    userId: sessionData.session?.user?.id ?? null,
-                    email: sessionData.session?.user?.email ?? null,
-                });
+                const { data: sessionData } = await abortable(supabase.auth.getSession(), signal);
 
                 if (!sessionData.session) {
-                    debugLog('startRazorpayCheckout no session, opening auth modal', { plan });
                     setAuthIntent(`upgrade_${plan}`);
                     setIsAuthModalOpen(true);
                     return;
@@ -418,22 +378,14 @@ export default function App() {
                     const nowSec = Math.floor(Date.now() / 1000);
                     if (iat && iat > nowSec + 1) {
                         const waitMs = Math.max(0, (iat - nowSec + 1) * 1000);
-                        debugLog('Access token iat too close/future; waiting before edge call', {
-                            iat,
-                            nowSec,
-                            waitMs,
-                        });
                         await abortable(new Promise(resolve => setTimeout(resolve, waitMs)), signal);
                     }
                 };
 
                 setIsCheckoutLoading(true);
-                debugLog('Checkout loading started');
 
                 const isScriptLoaded = await abortable(loadRazorpayScript(), signal);
-                debugLog('Razorpay script load result', { isScriptLoaded, hasRazorpay: Boolean(window.Razorpay) });
                 if (!isScriptLoaded || !window.Razorpay) {
-                    debugLog('Checkout blocked: Razorpay script unavailable');
                     reportWebError('checkout_script_failed', 'Razorpay checkout script did not load', { where: plan });
                     setIsCheckoutLoading(false);
                     setIsPaymentModalOpen(true);
@@ -542,12 +494,7 @@ export default function App() {
                 const shouldRetryForAuth = initialCheckoutStatus === 401;
 
                 if (shouldRetryForAuth) {
-                    debugLog('create-razorpay-checkout returned 401, attempting session refresh + retry');
                     const { data: refreshedSessionData, error: refreshError } = await abortable(supabase.auth.refreshSession(), signal);
-                    debugLog('refreshSession result before checkout retry', {
-                        refreshError: refreshError?.message ?? null,
-                        hasSession: Boolean(refreshedSessionData.session),
-                    });
 
                     if (!refreshError && refreshedSessionData.session?.access_token) {
                         activeAccessToken = refreshedSessionData.session.access_token;
@@ -556,21 +503,7 @@ export default function App() {
 
                         const postRetryStatus = getCheckoutErrorStatus(checkoutError);
                         if ((postRetryStatus === 401 || !checkoutData) && activeAccessToken) {
-                            debugLog('SDK invoke still failing after retry; trying direct fetch fallback');
                             const fallbackResult = await invokeCheckoutViaFetch(activeAccessToken);
-                            debugLog('Direct fetch fallback result', {
-                                ok: fallbackResult.ok,
-                                status: fallbackResult.status,
-                                body: fallbackResult.body,
-                            });
-                            debugLog(
-                                'Direct fetch fallback result JSON',
-                                JSON.stringify({
-                                    ok: fallbackResult.ok,
-                                    status: fallbackResult.status,
-                                    body: fallbackResult.body,
-                                })
-                            );
 
                             if (fallbackResult.ok && fallbackResult.data) {
                                 checkoutData = fallbackResult.data as typeof checkoutData;
@@ -584,38 +517,7 @@ export default function App() {
 
                 const checkoutErrorContext = await readCheckoutErrorContext(checkoutError);
 
-                debugLog('create-razorpay-checkout response', {
-                    hasData: Boolean(checkoutData),
-                    checkoutError: checkoutError?.message ?? null,
-                    checkoutErrorName: (checkoutError as { name?: string } | null)?.name ?? null,
-                    initialCheckoutStatus,
-                    finalCheckoutStatus,
-                    contextStatus: checkoutErrorContext.status,
-                    contextBody: checkoutErrorContext.body,
-                    mode: checkoutData?.mode ?? null,
-                    hasKeyId: Boolean(checkoutData?.keyId),
-                    orderId: checkoutData?.orderId ?? null,
-                    subscriptionId: checkoutData?.subscriptionId ?? null,
-                });
-                debugLog(
-                    'create-razorpay-checkout response JSON',
-                    JSON.stringify({
-                        hasData: Boolean(checkoutData),
-                        checkoutError: checkoutError?.message ?? null,
-                        checkoutErrorName: (checkoutError as { name?: string } | null)?.name ?? null,
-                        initialCheckoutStatus,
-                        finalCheckoutStatus,
-                        contextStatus: checkoutErrorContext.status,
-                        contextBody: checkoutErrorContext.body,
-                        mode: checkoutData?.mode ?? null,
-                        hasKeyId: Boolean(checkoutData?.keyId),
-                        orderId: checkoutData?.orderId ?? null,
-                        subscriptionId: checkoutData?.subscriptionId ?? null,
-                    })
-                );
-
                 if (checkoutError || !checkoutData?.keyId || (billingTestMode && !checkoutMatchesEnvironment(checkoutData.keyId, true))) {
-                    debugLog('Checkout blocked: function returned error or missing keyId');
                     reportWebError('checkout_create_failed', 'Checkout could not be created', {
                         status: finalCheckoutStatus,
                         message: String(checkoutErrorContext.body || checkoutError?.message || (checkoutData ? 'No Razorpay key in the answer' : 'No answer')).slice(0, 300),
@@ -660,15 +562,6 @@ export default function App() {
                     options.amount = checkoutData.amount;
                     options.currency = checkoutData.currency;
                 }
-
-                debugLog('Opening Razorpay checkout', {
-                    mode: checkoutData.mode,
-                    plan,
-                    orderId: checkoutData.orderId ?? null,
-                    subscriptionId: checkoutData.subscriptionId ?? null,
-                    amount: checkoutData.amount ?? null,
-                    currency: checkoutData.currency ?? null,
-                });
                 signal.throwIfAborted();
                 const razorpay = new window.Razorpay(options);
                 // A declined card or cancelled bank page: the customer can retry, but the owner should see it.
@@ -682,7 +575,6 @@ export default function App() {
                 });
                 razorpay.open();
                 setIsCheckoutLoading(false);
-                debugLog('Checkout loading ended after razorpay.open()');
             }, CHECKOUT_TIMEOUT_MS);
         } catch (error) {
             reportWebError('checkout_failed', 'Checkout failed before Razorpay opened', { error, where: plan });
@@ -707,14 +599,6 @@ export default function App() {
                 params.get('code') || params.get('access_token') || params.get('refresh_token') || params.get('error')
             );
 
-            debugLog('runPostAuthAction started', {
-                href: window.location.href,
-                intentParam,
-                legacyDownloadParam,
-                storedIntent,
-                hasAuthCallbackMarkers,
-            });
-
             const validIntents = ['download', 'download_preview', 'upgrade_monthly', 'upgrade_yearly', 'upgrade_holiday', 'recover_monthly', 'recover_yearly', 'recover_holiday'];
             const intent =
                 intentParam && validIntents.includes(intentParam)
@@ -725,23 +609,18 @@ export default function App() {
                         ? 'download'
                         : null;
 
-            debugLog('runPostAuthAction resolved intent', { intent });
-
             if (!intent) return;
 
             const clearIntentMarkers = () => {
-                debugLog('Clearing intent markers from storage and URL');
                 window.localStorage.removeItem(AUTH_INTENT_STORAGE_KEY);
                 params.delete('intent');
                 params.delete('download');
                 const nextSearch = params.toString();
                 const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
                 window.history.replaceState({}, '', nextUrl);
-                debugLog('Intent markers cleared', { nextUrl });
             };
 
             const continueIntent = async (activeIntent: AuthIntent) => {
-                debugLog('continueIntent entered', { activeIntent });
                 clearIntentMarkers();
 
                 if (activeIntent.startsWith('recover_')) {
@@ -751,7 +630,6 @@ export default function App() {
                 }
 
                 if (activeIntent === 'upgrade_monthly') {
-                    debugLog('continueIntent -> upgrade_monthly');
                     await startRazorpayCheckout('monthly');
                     return;
                 }
@@ -762,7 +640,6 @@ export default function App() {
                 }
 
                 if (activeIntent === 'upgrade_yearly') {
-                    debugLog('continueIntent -> upgrade_yearly');
                     await startRazorpayCheckout('yearly');
                     return;
                 }
@@ -776,23 +653,15 @@ export default function App() {
                 await claimTrialAndDownload();
             };
 
-            const { data, error: postAuthSessionError } = await withDeadline(signal => abortable(supabase.auth.getSession(), signal));
+            const { data } = await withDeadline(signal => abortable(supabase.auth.getSession(), signal));
             if (cancelled) return;
-            debugLog('runPostAuthAction getSession result', {
-                hasSession: Boolean(data.session),
-                postAuthSessionError: postAuthSessionError?.message ?? null,
-                userId: data.session?.user?.id ?? null,
-                email: data.session?.user?.email ?? null,
-            });
 
             if (data.session) {
-                debugLog('Session available immediately after OAuth callback');
                 await continueIntent(intent);
                 return;
             }
 
             if (!hasAuthCallbackMarkers) {
-                debugLog('No callback markers and no session; clearing stale auth intent', { intent });
                 window.localStorage.removeItem(AUTH_INTENT_STORAGE_KEY);
                 return;
             }
@@ -832,27 +701,19 @@ export default function App() {
 
     const startGoogleSignIn = async () => {
         setAuthError(null);
-        debugLog('startGoogleSignIn called', {
-            authIntent,
-            href: window.location.href,
-            origin: window.location.origin,
-            pathname: window.location.pathname,
-            host: window.location.host,
-        });
 
         if (!supabase) {
-            debugLog('startGoogleSignIn blocked: supabase not configured', { missingSupabaseEnvVars });
             setAuthError(`Supabase is not configured. Missing: ${missingSupabaseEnvVars.join(', ')}`);
             return;
         }
 
         setIsAuthModalOpen(false);
         setIsSigningIn(true);
-        window.localStorage.setItem(AUTH_INTENT_STORAGE_KEY, authIntent);
-        debugLog('Stored auth intent before OAuth redirect', {
-            storageKey: AUTH_INTENT_STORAGE_KEY,
-            authIntent,
-        });
+        try {
+            window.localStorage.setItem(AUTH_INTENT_STORAGE_KEY, authIntent);
+        } catch {
+            // The intent also travels in the return address.
+        }
 
         const redirectTo = (() => {
             const redirectUrl = new URL(window.location.href);
@@ -865,35 +726,22 @@ export default function App() {
             return redirectUrl.toString();
         })();
 
-        debugLog('Calling signInWithOAuth', { redirectTo });
-
-        const { data: oauthData, error } = await supabase.auth.signInWithOAuth({
-            provider: 'google',
-            options: {
-                redirectTo,
-                skipBrowserRedirect: true,
-            },
-        });
-
-        if (error) {
-            debugLog('signInWithOAuth returned error', { message: error.message });
-            setAuthError(error.message);
+        try {
+            const { data, error } = await supabase.auth.signInWithOAuth({
+                provider: 'google',
+                options: {
+                    redirectTo,
+                    skipBrowserRedirect: true,
+                },
+            });
+            if (error) throw error;
+            if (!data?.url) throw new Error('Google sign-in did not return an address.');
+            window.location.assign(data.url);
+        } catch (error) {
+            setAuthError(error instanceof Error ? error.message : 'Could not open Google sign-in. Please retry.');
             setIsSigningIn(false);
-            return;
+            setIsAuthModalOpen(true);
         }
-
-        debugLog('signInWithOAuth initiated successfully', {
-            hasUrl: Boolean(oauthData?.url),
-            oauthUrl: oauthData?.url ?? null,
-        });
-
-        if (!oauthData?.url) {
-            setAuthError('OAuth URL was not returned by Supabase.');
-            setIsSigningIn(false);
-            return;
-        }
-
-        window.location.assign(oauthData.url);
     };
 
     const claimTrialAndDownload = async () => {
@@ -939,8 +787,8 @@ export default function App() {
             setIsAuthModalOpen(true);
             return;
         }
-        const { data, error } = await supabase.auth.getSession();
-        if (error) {
+        const { data, error } = await withDeadline(signal => abortable(supabase.auth.getSession(), signal)).catch(() => ({ data: null, error: true }));
+        if (error || !data) {
             setAuthError('Could not check sign-in. Please retry.');
             setIsAuthModalOpen(true);
             return;
@@ -959,7 +807,6 @@ export default function App() {
     const handleUpgradeClick = async (plan: Plan) => {
         trackWebEvent('upgrade_clicked', plan);
         setAuthError(null);
-        debugLog('handleUpgradeClick called', { plan });
         setAuthIntent(`upgrade_${plan}`);
         await startRazorpayCheckout(plan);
     };
@@ -968,12 +815,14 @@ export default function App() {
         <div className="bg-charcoal min-h-screen text-white selection:bg-mint selection:text-charcoal">
             <div inert={hasOpenDialog}>
                 <MarketingSite
+                    path={path}
                     onDownload={() => handleDownloadClick()}
                     onPreviewDownload={() => handleDownloadClick('download_preview')}
                     onUpgrade={handleUpgradeClick}
                     onRecover={handleRecoverLicense}
                     onMacDownload={handleMacDownloadClick}
                     onInstallerDownload={() => triggerDownload()}
+                    onCheckoutLikely={() => void loadRazorpayScript()}
                     checkoutLoading={isCheckoutLoading}
                 />
             </div>

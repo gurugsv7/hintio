@@ -1,8 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowUpRight, Gift, Snowflake } from 'lucide-react';
 import { holidayActive } from '../lib/holiday';
 import { prices, useCurrency } from '../lib/currency';
 import './holiday.css';
+
+const never = () => () => {};
+
+// Each page's HTML is written at build time and marked with whether the offer was on then. The first render must match it.
+export function useHoliday() {
+    return useSyncExternalStore(
+        never,
+        () => holidayActive(),
+        () => (typeof document === 'undefined' ? holidayActive() : document.documentElement.dataset.holiday === 'on')
+    );
+}
 
 // Drawn here so the hat stays sharp at any size and needs no image download.
 export function SantaHat() {
@@ -17,6 +28,7 @@ export function SantaHat() {
 }
 
 export function Lights() {
+    if (!useHoliday()) return null;
     return (
         <div className="holiday-lights" aria-hidden="true">
             {Array.from({ length: 40 }, (_, i) => (
@@ -28,7 +40,7 @@ export function Lights() {
 
 export function HolidayBanner({ onOpen }: { onOpen: () => void }) {
     const currency = useCurrency();
-    if (!holidayActive()) return null;
+    if (!useHoliday()) return null;
     return (
         <button type="button" className="holiday-banner" onClick={onOpen}>
             <Gift size={16} aria-hidden="true" />
@@ -42,7 +54,7 @@ export function HolidayBanner({ onOpen }: { onOpen: () => void }) {
 
 export function HolidayOffer({ busy, onBuy, onRecover }: { busy: boolean; onBuy: () => void; onRecover: () => void }) {
     const currency = useCurrency();
-    if (!holidayActive()) return null;
+    if (!useHoliday()) return null;
     const usd = currency === 'USD';
     return (
         <section className="holiday-offer" aria-labelledby="holiday-offer-title">

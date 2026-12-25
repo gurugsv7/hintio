@@ -52,8 +52,7 @@
     line-height: 1;
 }
 .account-header-label {
-    font-size: 9px;
-    letter-spacing: 0.12em;
+    font-size: 12px;
     font-weight: 600;
     color: #c5cbd7;
     margin-left: auto;
@@ -114,10 +113,9 @@
 }
 .account-intent > div:nth-child(2) > span {
     display: block;
-    font-size: 8px;
+    font-size: 12px;
     color: #687286;
     font-weight: 650;
-    letter-spacing: 0.09em;
     margin-bottom: 4px;
 }
 .account-intent strong {
@@ -127,7 +125,7 @@
 }
 .intent-detail {
     margin-left: auto;
-    font-size: 10px;
+    font-size: 12px;
     color: #687286;
     text-align: right;
 }
@@ -179,7 +177,7 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    font-size: 10px;
+    font-size: 12px;
     color: #7a8495;
 }
 .account-progress b {
@@ -188,7 +186,7 @@
     width: 19px;
     height: 19px;
     border-radius: 50%;
-    font-size: 9px;
+    font-size: 12px;
     background: #e9edf5;
     font-weight: 600;
 }
@@ -207,7 +205,7 @@
     padding: 18px 32px;
     color: #697487;
     background: #edf0f7;
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.6;
 }
 .account-footer-dot {
@@ -225,7 +223,7 @@
     padding: 13px 15px;
     margin-top: 18px;
     border-radius: 0 6px 6px 0;
-    font-size: 12px;
+    font-size: 13px;
 }
 .account-error strong {
     font-weight: 650;
@@ -245,7 +243,7 @@
     padding: 13px 17px;
     border-radius: 8px;
     font:
-        650 13px 'Inter',
+        650 14px 'Inter',
         Arial,
         sans-serif;
     cursor: pointer;
@@ -294,9 +292,8 @@
     display: flex;
     gap: 12px;
     justify-content: space-between;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 650;
-    letter-spacing: 0.1em;
     color: #6b7589;
 }
 .access-key-label > span:last-child {
@@ -323,7 +320,7 @@
     border-radius: 6px;
     padding: 8px 11px;
     font:
-        600 11px 'Inter',
+        600 12px 'Inter',
         Arial,
         sans-serif;
     cursor: pointer;
@@ -336,14 +333,14 @@
     align-items: center;
     gap: 6px;
     margin-top: 18px;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     color: #475569;
     text-decoration: underline;
     text-underline-offset: 3px;
 }
 .account-key-note {
-    font-size: 12px;
+    font-size: 13px;
     color: #697487;
     line-height: 1.65;
     margin: -7px 0 25px;
@@ -357,12 +354,12 @@
 .key-next-step > span {
     color: #8b95a7;
     font:
-        500 10px 'JetBrains Mono',
+        500 12px 'JetBrains Mono',
         monospace;
 }
 .key-next-step p {
     margin: 0;
-    font-size: 12px;
+    font-size: 13px;
     color: #657084;
     line-height: 1.6;
 }
@@ -391,10 +388,10 @@
     justify-content: space-between;
     gap: 20px;
     padding: 15px 0;
-    font-size: 13px;
+    font-size: 14px;
 }
 .platform-availability strong {
-    font-size: 11px;
+    font-size: 12px;
     color: #29654d;
     font-weight: 550;
     display: flex;
@@ -424,11 +421,11 @@
     font-weight: 400;
 }
 .checkout-help strong {
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
 }
 .checkout-help p {
-    font-size: 12px;
+    font-size: 13px;
     color: #697487;
     margin: 5px 0 0;
 }
@@ -453,13 +450,13 @@
 }
 .checkout-status strong {
     display: block;
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
 }
 .checkout-status span {
     display: block;
     color: #b6c0d2;
-    font-size: 11px;
+    font-size: 12px;
     margin-top: 3px;
 }
 .account-spin {
@@ -486,7 +483,7 @@
         font-size: 22px;
     }
     .account-header-label {
-        font-size: 8px;
+        font-size: 12px;
         letter-spacing: 0.07em;
     }
     .account-body {
@@ -497,11 +494,11 @@
         letter-spacing: -1.25px;
     }
     .account-description {
-        font-size: 13px;
+        font-size: 14px;
     }
     .account-footer {
         padding: 17px 23px;
-        font-size: 10px;
+        font-size: 12px;
     }
     .intent-detail {
         display: none;
@@ -513,7 +510,7 @@
         gap: 8px;
     }
     .account-progress li {
-        font-size: 9px;
+        font-size: 12px;
     }
     .access-key-ticket {
         padding: 16px;
@@ -522,7 +519,7 @@
         font-size: 14px;
     }
     .access-key-label {
-        font-size: 7px;
+        font-size: 12px;
     }
     .account-actions {
         flex-direction: column;
@@ -547,31 +544,31 @@
 }
 
 .account-header-label {
-    font-size: 10px;
+    font-size: 12px;
 }
 .account-intent > div:nth-child(2) > span,
 .access-key-label {
-    font-size: 10px;
+    font-size: 12px;
 }
 .account-progress li {
-    font-size: 11px;
+    font-size: 12px;
 }
 .account-footer {
-    font-size: 12px;
+    font-size: 13px;
 }
 @media (max-width: 550px) {
     .account-header-label {
-        font-size: 9px;
+        font-size: 12px;
     }
     .account-intent > div:nth-child(2) > span,
     .access-key-label {
-        font-size: 9px;
+        font-size: 12px;
     }
     .account-progress li {
-        font-size: 10px;
+        font-size: 12px;
     }
     .account-footer {
-        font-size: 11px;
+        font-size: 12px;
     }
 }
 
@@ -586,7 +583,7 @@
     color: #5b667c;
     cursor: pointer;
     font: inherit;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
 }
 .account-dismiss:hover {
@@ -607,7 +604,7 @@
     list-style: none;
     counter-reset: install-step;
     color: #333d50;
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.6;
 }
 .install-steps li {
@@ -627,7 +624,7 @@
     border-radius: 50%;
     background: #101625;
     color: white;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 650;
 }
 .install-steps strong {
@@ -649,11 +646,11 @@
     border-radius: 6px;
     background: #1f5fa8;
     color: #f2f6fc;
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.45;
 }
 .install-sketch-window strong {
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
 }
 .install-sketch-window p {
@@ -709,7 +706,7 @@
     border-radius: 50%;
     background: #ffd54a;
     color: #101625;
-    font-size: 9px;
+    font-size: 12px;
     font-style: normal;
     font-weight: 700;
     vertical-align: 1px;
@@ -721,7 +718,7 @@
     border-radius: 0 6px 6px 0;
     background: #edf0f7;
     color: #4d576a;
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1.6;
 }
 .install-note strong {
@@ -737,4 +734,18 @@
     .install-sketch {
         grid-template-columns: 1fr;
     }
+}
+
+/* Copying the key sweeps the marker across its ticket */
+.access-key-ticket {
+    background: linear-gradient(#dcff00, #dcff00) left / 0 100% no-repeat #edf0f7;
+    transition: background-size 0.45s cubic-bezier(0.2, 0.7, 0.1, 1), border-color 0.3s;
+}
+.access-key-ticket[data-copied] {
+    background-size: 100% 100%;
+    border-color: #b9d600;
+}
+.access-key-ticket[data-copied] .access-key-label,
+.access-key-ticket[data-copied] .access-key-label > span {
+    color: #101625;
 }

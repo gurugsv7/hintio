@@ -336,7 +336,7 @@ Deno.serve(async (req: Request) => {
         if (!credential || credential.length > 256) return json({ error: 'Access denied' }, 401);
         const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
         const client = serviceClient();
-        const ip = (req.headers.get('x-forwarded-for') || 'unknown').split(',')[0].trim();
+        const ip = (req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for') || 'unknown').split(',')[0].trim();
         async function limit(id: string, n: number, seconds: number) {
             const r = await client.rpc('enforce_access_token_rate_limit', { p_identifier: id, p_max_attempts: n, p_window_seconds: seconds });
             if (r.error) throw new Error('limiter');
