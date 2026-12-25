@@ -1,5 +1,5 @@
-// Speech to text for the managed gateway: Groq first, Cloudflare Workers AI as the backup. Kept apart from
-// the gateway so test/speech.test.ts can run it with a fake fetch and clock.
+// Speech to text for the managed gateway: Groq first (turbo, then the larger Whisper), Cloudflare Workers AI
+// as the backup. Kept apart from the gateway so test/speech.test.ts can run it with a fake fetch and clock.
 import { describeError, scrub, type Severity } from './errorAlerts.ts';
 
 function env(name: string): string {
@@ -36,13 +36,19 @@ export async function providerError(response: Response) {
 // goes to Cloudflare first instead of paying a refused Groq round trip for every piece. The pause is as
 // long as Groq asks for: seconds for the per-minute limit, many minutes once the daily one is spent. It is
 // kept per gateway instance, and instances are short-lived, so it is best effort and capped at 15 minutes.
-let groqPausedUntil = 0;
-function pauseGroq(response: Response) {
+// Groq documents its limits per model, so each model has its own pause.
+const MAX_PAUSE_MS = 900_000;
+type GroqModel = { id: string; name: string; code: string; title: string; pausedUntil: number };
+const turbo: GroqModel = { id: 'whisper-large-v3-turbo', name: 'groq', code: 'groq', title: 'Groq speech', pausedUntil: 0 };
+const largeV3: GroqModel = { id: 'whisper-large-v3', name: 'groq v3', code: 'groq_v3', title: 'Groq whisper-large-v3 speech', pausedUntil: 0 };
+const paused = (model: GroqModel) => Date.now() < model.pausedUntil;
+function pauseGroq(model: GroqModel, response: Response) {
     const seconds = Number(response.headers.get('retry-after'));
-    groqPausedUntil = Date.now() + Math.min(seconds > 0 ? seconds * 1000 : 20_000, 900_000);
+    model.pausedUntil = Date.now() + Math.min(seconds > 0 ? seconds * 1000 : 20_000, MAX_PAUSE_MS);
 }
 
 async function transcribeOnGroq(
+    model: GroqModel,
     key: string,
     audio: Uint8Array,
     mimeType: string,
@@ -52,7 +58,7 @@ async function transcribeOnGroq(
 ): Promise<Response | null> {
     const form = new FormData();
     form.append('file', new Blob([audio], { type: mimeType }), 'audio.' + (mimeType === 'audio/wav' ? 'wav' : 'webm'));
-    form.append('model', 'whisper-large-v3-turbo');
+    form.append('model', model.id);
     form.append('response_format', 'text');
     form.append('language', language.split('-')[0]);
     try {
@@ -64,20 +70,27 @@ async function transcribeOnGroq(
             // so a hang has to end early enough for Nova-3 (up to 6 s) to still be in time.
             signal: AbortSignal.timeout(5_000),
         });
-        tried.push(`groq ${response.status}`);
+        tried.push(`${model.name} ${response.status}`);
         if (response.status === 429) {
-            alert('warning', 'groq_rate_limited', 'Groq refused speech (rate limit), using the backup', logRateLimit('groq', response));
-            pauseGroq(response);
+            alert('warning', `${model.code}_rate_limited`, `${model.title} refused (rate limit)`, logRateLimit(model.name, response));
+            pauseGroq(model, response);
         } else if (!response.ok) {
             const detail = await providerError(response.clone());
-            if (response.status === 401 || response.status === 403) alert('critical', 'groq_key_rejected', 'Groq rejected the speech API key', detail);
-            else alert('error', `groq_${response.status}`, `Groq speech failed (${response.status})`, detail);
+            if (response.status === 403 && model === largeV3) {
+                // Turbo accepted this key, so the project most likely does not allow this model.
+                alert('warning', 'groq_v3_not_allowed', 'Groq refused whisper-large-v3 (403): check that the project allows it', detail);
+                model.pausedUntil = Date.now() + MAX_PAUSE_MS;
+            } else if (response.status === 401 || response.status === 403) {
+                alert('critical', 'groq_key_rejected', 'Groq rejected the speech API key', detail);
+            } else alert('error', `${model.code}_${response.status}`, `${model.title} failed (${response.status})`, detail);
+        } else {
+            console.log(`[speech] served by groq ${model.id}`);
         }
         return response;
     } catch (error) {
-        console.warn('[speech] groq unreachable or timed out');
-        tried.push('groq unreachable');
-        alert('warning', 'groq_unreachable', 'Groq speech unreachable or timed out', describeError(error, 200));
+        console.warn(`[speech] ${model.name} unreachable or timed out`);
+        tried.push(`${model.name} unreachable`);
+        alert('warning', `${model.code}_unreachable`, `${model.title} unreachable or timed out`, describeError(error, 200));
         return null;
     }
 }
@@ -163,16 +176,28 @@ export async function transcribe(
     language: string,
     alert: Alert
 ): Promise<Response> {
-    // Groq is first: it is free and fast. Cloudflare goes first while Groq is refusing, or for
-    // everyone when the HINTIO_SPEECH_PRIMARY secret is "cloudflare" (for a Groq outage, or a test).
-    const cloudflareFirst = Date.now() < groqPausedUntil || env('HINTIO_SPEECH_PRIMARY') === 'cloudflare';
-    let text: string | null = null;
-    let groq: Response | null = null;
+    // Groq is first: it is free and fast. Cloudflare goes first for everyone when the
+    // HINTIO_SPEECH_PRIMARY secret is "cloudflare" (for a Groq outage, or a test).
+    const cloudflareFirst = env('HINTIO_SPEECH_PRIMARY') === 'cloudflare';
     const tried: string[] = [];
-    if (cloudflareFirst) text = await transcribeOnCloudflare(audio, audioBase64, mimeType, language, alert, tried);
+    const onGroq = (model: GroqModel) => transcribeOnGroq(model, key, audio, mimeType, language, alert, tried);
+    const onCloudflare = () => transcribeOnCloudflare(audio, audioBase64, mimeType, language, alert, tried);
+    let text = cloudflareFirst ? await onCloudflare() : null;
+    // Turbo's answer. When everything fails, its status is the one the caller gets.
+    let groq: Response | null = null;
     if (text === null) {
-        groq = await transcribeOnGroq(key, audio, mimeType, language, alert, tried);
-        if (!groq?.ok && !cloudflareFirst) text = await transcribeOnCloudflare(audio, audioBase64, mimeType, language, alert, tried);
+        const turboPaused = paused(turbo);
+        if (!turboPaused) groq = await onGroq(turbo);
+        // Only a rate limit leads to the larger model: any other failure would most likely repeat there.
+        if ((turboPaused || groq?.status === 429) && !paused(largeV3)) {
+            await groq?.body?.cancel();
+            const second = await onGroq(largeV3);
+            if (second?.ok) return second;
+            await second?.body?.cancel();
+        }
+        if (!groq?.ok && !cloudflareFirst) text = await onCloudflare();
+        // Nothing else is left, so ask a paused turbo once anyway.
+        if (text === null && turboPaused) groq = await onGroq(turbo);
     }
     if (text !== null) {
         await groq?.body?.cancel();
