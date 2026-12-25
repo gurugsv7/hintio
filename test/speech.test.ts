@@ -115,8 +115,8 @@ test('a rejected key or a Groq error goes to Cloudflare Nova-3 and does not paus
     }
 });
 
-test('after a 429 speech skips Groq until the pause ends', async t => {
-    for (const [retryAfter, pause] of [['6', 6], [undefined, 20], ['soon', 20], ['0', 20], ['-5', 20]] as const) {
+test('after a 429 speech skips Groq for as long as it asks, up to 15 minutes', async t => {
+    for (const [retryAfter, pause] of [['864', 864], ['999999', 900], ['6', 6], [undefined, 20], ['soon', 20], ['0', 20], ['-5', 20]] as const) {
         const gw = await gateway(t, { turbo: { status: 429, retryAfter }, 'nova-3': { ms: 0 } });
         assert.deepEqual((await gw.say()).order, ['turbo', 'nova-3'], `retry-after ${retryAfter}`);
         gw.wait(pause - 0.001);
@@ -126,6 +126,16 @@ test('after a 429 speech skips Groq until the pause ends', async t => {
         assert.deepEqual(gw.codes(), ['groq_rate_limited', 'groq_rate_limited']);
         t.mock.restoreAll();
     }
+});
+
+test('a Groq call that never answers reaches Cloudflare before the app gives up at 12 s', async t => {
+    const gw = await gateway(t, { turbo: { hang: true } });
+    const { text, order, tookMs } = await gw.say();
+    assert.deepEqual([text, order, tookMs], [SPOKEN, ['turbo', 'nova-3'], 5_200]);
+    gw.replies['nova-3'] = { ms: 5_900 };
+    const slow = await gw.say();
+    assert.equal(slow.text, SPOKEN);
+    assert.ok(slow.tookMs < 12_000, `took ${slow.tookMs} ms`);
 });
 
 test('Cloudflare whisper takes over when Nova-3 fails, times out or answers without a transcript', async t => {
@@ -149,7 +159,7 @@ test('when every provider fails the caller gets the Groq status, or 502 when Gro
 });
 
 test('a paused Groq is still asked once when Cloudflare fails too', async t => {
-    const gw = await gateway(t, { turbo: { status: 429, retryAfter: '30' } });
+    const gw = await gateway(t, { turbo: { status: 429, retryAfter: '864' } });
     await gw.say();
     Object.assign(gw.replies, { turbo: {}, 'nova-3': { status: 500 }, whisper: { status: 500 } });
     const { text, order } = await gw.say();

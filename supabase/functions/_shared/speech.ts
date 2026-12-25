@@ -33,12 +33,13 @@ export async function providerError(response: Response) {
 }
 
 // Groq's refusals come in streaks (its limits are per minute, hour and day). While one lasts, speech
-// goes to Cloudflare first instead of paying a refused Groq round trip for every piece. The pause is
-// kept per gateway instance, and instances are short-lived, so it is best effort and capped at a minute.
+// goes to Cloudflare first instead of paying a refused Groq round trip for every piece. The pause is as
+// long as Groq asks for: seconds for the per-minute limit, many minutes once the daily one is spent. It is
+// kept per gateway instance, and instances are short-lived, so it is best effort and capped at 15 minutes.
 let groqPausedUntil = 0;
 function pauseGroq(response: Response) {
     const seconds = Number(response.headers.get('retry-after'));
-    groqPausedUntil = Date.now() + Math.min(seconds > 0 ? seconds * 1000 : 20_000, 60_000);
+    groqPausedUntil = Date.now() + Math.min(seconds > 0 ? seconds * 1000 : 20_000, 900_000);
 }
 
 async function transcribeOnGroq(
@@ -59,8 +60,9 @@ async function transcribeOnGroq(
             method: 'POST',
             headers: { Authorization: 'Bearer ' + key },
             body: form,
-            // Groq answers a full 30 s piece in under 2 s. Past this, Cloudflare is the faster answer.
-            signal: AbortSignal.timeout(15_000),
+            // Groq answers a full 30 s piece in under 2 s. The desktop app gives up on a piece after 12 s,
+            // so a hang has to end early enough for Nova-3 (up to 6 s) to still be in time.
+            signal: AbortSignal.timeout(5_000),
         });
         tried.push(`groq ${response.status}`);
         if (response.status === 429) {
