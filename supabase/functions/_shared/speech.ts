@@ -36,15 +36,17 @@ export async function providerError(response: Response) {
 // goes to Cloudflare first instead of paying a refused Groq round trip for every piece. The pause is as
 // long as Groq asks for: seconds for the per-minute limit, many minutes once the daily one is spent. It is
 // kept per gateway instance, and instances are short-lived, so it is best effort and capped at 15 minutes.
-// Groq documents its limits per model, so each model has its own pause.
+// Groq documents its limits per model, so each model has its own pause. A wait of over a minute means the
+// daily limit ("spent"), not the per-minute one.
 const MAX_PAUSE_MS = 900_000;
-type GroqModel = { id: string; name: string; code: string; title: string; pausedUntil: number };
-const turbo: GroqModel = { id: 'whisper-large-v3-turbo', name: 'groq', code: 'groq', title: 'Groq speech', pausedUntil: 0 };
-const largeV3: GroqModel = { id: 'whisper-large-v3', name: 'groq v3', code: 'groq_v3', title: 'Groq whisper-large-v3 speech', pausedUntil: 0 };
+type GroqModel = { id: string; name: string; code: string; title: string; pausedUntil: number; spent: boolean };
+const turbo: GroqModel = { id: 'whisper-large-v3-turbo', name: 'groq', code: 'groq', title: 'Groq speech', pausedUntil: 0, spent: false };
+const largeV3: GroqModel = { id: 'whisper-large-v3', name: 'groq v3', code: 'groq_v3', title: 'Groq whisper-large-v3 speech', pausedUntil: 0, spent: false };
 const paused = (model: GroqModel) => Date.now() < model.pausedUntil;
 function pauseGroq(model: GroqModel, response: Response) {
     const seconds = Number(response.headers.get('retry-after'));
     model.pausedUntil = Date.now() + Math.min(seconds > 0 ? seconds * 1000 : 20_000, MAX_PAUSE_MS);
+    model.spent = seconds > 60;
 }
 
 async function transcribeOnGroq(
@@ -80,6 +82,7 @@ async function transcribeOnGroq(
                 // Turbo accepted this key, so the project most likely does not allow this model.
                 alert('warning', 'groq_v3_not_allowed', 'Groq refused whisper-large-v3 (403): check that the project allows it', detail);
                 model.pausedUntil = Date.now() + MAX_PAUSE_MS;
+                model.spent = false;
             } else if (response.status === 401 || response.status === 403) {
                 alert('critical', 'groq_key_rejected', 'Groq rejected the speech API key', detail);
             } else alert('error', `${model.code}_${response.status}`, `${model.title} failed (${response.status})`, detail);
@@ -100,6 +103,12 @@ async function transcribeOnGroq(
 // kept only for audio Nova-3 rejects, such as a language it does not support. Both draw on the
 // account's free daily Workers AI allowance; once it is spent Cloudflare refuses, and the caller sees
 // the original "busy". Any unexpected answer counts as a failure.
+// Whisper uses about a tenth of Nova-3's allowance per audio minute. So once every Groq model is spent for
+// the day, pieces of 10 s or more go to Whisper first, to make the allowance last. Short pieces stay on
+// Nova-3, where the wait shows most.
+const STRETCH_SECONDS = 10;
+// The desktop app sends 16 kHz mono 16-bit WAV: a 44-byte header, then 32,000 bytes a second.
+const wavSeconds = (audio: Uint8Array, mimeType: string) => (mimeType === 'audio/wav' ? (audio.length - 44) / 32_000 : 0);
 async function transcribeOnCloudflare(
     audio: Uint8Array,
     audioBase64: string,
@@ -115,6 +124,7 @@ async function transcribeOnCloudflare(
         return null;
     }
     const lang = language.split('-')[0];
+    const whisperFirst = [turbo, largeV3].every(model => paused(model) && model.spent) && wavSeconds(audio, mimeType) >= STRETCH_SECONDS;
     const run = (model: string, contentType: string, body: BodyInit, timeoutMs: number) =>
         fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`, {
             method: 'POST',
@@ -131,10 +141,13 @@ async function transcribeOnCloudflare(
         },
         {
             name: 'whisper',
-            send: () => run('@cf/openai/whisper-large-v3-turbo', 'application/json', JSON.stringify({ audio: audioBase64, language: lang }), 10_000),
+            // When it goes first, Nova-3 (up to 6 s) still has to fit inside the app's 12 s.
+            send: () =>
+                run('@cf/openai/whisper-large-v3-turbo', 'application/json', JSON.stringify({ audio: audioBase64, language: lang }), whisperFirst ? 4_000 : 10_000),
             read: body => body?.result?.text,
         },
     ];
+    if (whisperFirst) attempts.reverse();
     for (const { name, send, read } of attempts) {
         try {
             const response = await send();
