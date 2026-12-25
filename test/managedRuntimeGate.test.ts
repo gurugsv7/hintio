@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { PGlite } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+import { newDatabase } from './support/database';
 
 const migration = (file: string) => readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8');
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -33,7 +33,7 @@ const legacy = `create role anon; create role authenticated; create role service
     end; $$;`;
 
 async function database() {
-    const db = new PGlite({ extensions: { pgcrypto } });
+    const db = await newDatabase({ extensions: { pgcrypto } });
     await db.exec(legacy);
     for (const file of [
         '20261112002307_managed_runtime_sessions.sql',
@@ -98,7 +98,6 @@ test('one gate call runs every in-session check and counts each limit once', asy
     assert.deepEqual(await gate('chat', undefined, true), { status: 'ok', speech_key: null });
     assert.equal(await attempts(`gateway-transcribe:${token}`), 2);
     assert.equal(await attempts(`gateway-total:${token}`), 4);
-    await db.close();
 });
 
 test('a missing or expired session stops after the IP limit, without touching license counters', async () => {
@@ -108,7 +107,6 @@ test('a missing or expired session stops after the IP limit, without touching li
     assert.equal(await attempts(`gateway-session-ip:${ip}`), 2);
     assert.equal(await attempts(`gateway-total:${token}`), 0);
     assert.equal(await attempts(`gateway-day:${token}`), 0);
-    await db.close();
 });
 
 test('close ends the session in the same trip and skips the usage limits', async () => {
@@ -116,7 +114,6 @@ test('close ends the session in the same trip and skips the usage limits', async
     assert.deepEqual(await gate('close'), { status: 'closed' });
     assert.equal(await attempts(`gateway-total:${token}`), 0);
     assert.deepEqual(await gate('chat'), { status: 'expired' });
-    await db.close();
 });
 
 test('limits stop at the first one reached and leave the later counters alone', async () => {
@@ -139,7 +136,6 @@ test('limits stop at the first one reached and leave the later counters alone', 
     for (let n = 1; n <= 40; n++) assert.equal((await gate('chat')).status, 'ok', `chat ${n}`);
     assert.deepEqual(await gate('chat'), { status: 'limited' }, '41st chat in a minute');
     assert.equal((await gate('transcribe')).status, 'ok', 'transcription has its own per-minute limit');
-    await db.close();
 });
 
 test('paid sessions are still renewed while in use', async () => {
@@ -151,7 +147,6 @@ test('paid sessions are still renewed while in use', async () => {
         [session]
     );
     assert.ok(Number(rows[0].hours) > 7.9, `session renewed to ${rows[0].hours} hours`);
-    await db.close();
 });
 
 test('only the service role can run the gate, and bad input is refused', async () => {
@@ -163,5 +158,4 @@ test('only the service role can run the gate, and bad input is refused', async (
     }
     await assert.rejects(gate('status'), /Invalid gateway request/);
     await assert.rejects(gate('chat', 'not-a-hash'), /Invalid gateway request/);
-    await db.close();
 });

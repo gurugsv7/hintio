@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { PGlite } from '@electric-sql/pglite';
+import type { PGlite } from '@electric-sql/pglite';
+import { newDatabase } from './support/database';
 
 const migrations = ['20261123115453_product_analytics.sql', '20261127120000_per_user_analytics.sql', '20261127150000_internal_test_actors.sql'];
 
 // PGlite has no pg_cron, so the schedule lines are skipped. Everything else runs as deployed.
 async function database() {
-    const db = new PGlite();
+    const db = await newDatabase();
     await db.exec('create role anon; create role authenticated; create role service_role;');
     for (const file of migrations) {
         const sql = readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8')
