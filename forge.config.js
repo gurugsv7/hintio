@@ -22,8 +22,10 @@ module.exports = {
         electronZipDir: process.env.HINTIO_ELECTRON_ZIP_DIR,
         ignore: [
             /^\/forge\.config\.js$/,
-            /^\/(?:packaging|hintio-website|design|supabase|test|scripts|out|logs|prep|\.git|\.codex|\.agents|\.cache|\.npm|\.specstory)(?:\/|$)/,
+            /^\/(?:packaging|hintio-website|design|supabase|test|scripts|audit|out|logs|prep|\.git|\.codex|\.agents|\.cache|\.npm|\.specstory)(?:\/|$)/,
             /^\/src\/(?:data|profiles\/[^/]+\.local\.js)(?:\/|$)/,
+            // pdf-parse carries four PDF engines and its own sample files. The app only loads its default, v1.10.100.
+            /^\/node_modules\/pdf-parse\/(?:test|lib\/pdf\.js\/(?!v1\.10\.100(?:\/|$))[^/]+)(?:\/|$)/,
             /(?:^|\/)\.env(?:[./]|$)/,
             /^\/[^/]+\.(?:md|pfx|p12|pem|key|log)$/i,
         ],
