@@ -27,6 +27,33 @@ export const homeQuestions: Question[] = [
     ],
 ];
 
+export const meetingQuestions: Question[] = [
+    [
+        'Do I have to tell people I’m using it?',
+        'Ask everyone on the call before you start. In many places you need their permission to transcribe them, and your client or employer may have rules about AI tools. If someone says no, choose No Audio or leave Hintio closed.',
+    ],
+    [
+        'Does it work with Zoom, Google Meet and Teams?',
+        'Hintio does not plug into a meeting app. In Speaker Only it listens to the sound playing on your Windows PC, so it can hear a call in your browser or in a desktop app. Try it on a practice call first.',
+    ],
+    [
+        'Where does the audio go?',
+        'The audio you select goes through Hintio’s server to online AI services, which turn it into text and write the reply. Screenshots go to online AI services too. Do not use it for anything you are not allowed to share.',
+    ],
+    [
+        'Can I trust the reply?',
+        'Read it before you say it. AI can be wrong about prices, dates and numbers. Replies fit better when you add your own facts before the call, but you still decide what to promise.',
+    ],
+    [
+        'Does it work on a phone or a Mac?',
+        'No. Hintio runs on 64-bit Windows only. The installer is unsigned, so Windows may warn you or block it. Check that it opens on your PC before you buy access.',
+    ],
+    [
+        'What does it cost?',
+        `${trial}You do not need a payment card for the trial. Monthly and yearly prices are on the pricing page.`,
+    ],
+];
+
 export const setupQuestions: Question[] = [
     [
         'Key rejected?',

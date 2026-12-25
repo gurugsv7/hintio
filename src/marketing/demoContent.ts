@@ -82,17 +82,17 @@ export const profileExamples: ProfileExample[] = [
     },
 ];
 
-export interface StudentCase {
+export interface DemoCase {
     id: string;
     title: string;
     give: string;
     evidence: string;
     question: string;
     points: string[];
-    kind: 'audio' | 'code' | 'text';
+    kind: 'audio' | 'code' | 'chart' | 'text';
 }
 
-export const studentCases: StudentCase[] = [
+export const studentCases: DemoCase[] = [
     {
         id: 'lectures',
         title: 'Follow an online lecture',
@@ -131,6 +131,45 @@ export const studentCases: StudentCase[] = [
     },
 ];
 
+export const meetingCases: DemoCase[] = [
+    {
+        id: 'discount',
+        title: 'They ask for a discount',
+        give: 'Speaker audio from the call',
+        evidence: '“We love the design. Can you do it for 20% less?”',
+        question: 'Can you do it for 20% less?',
+        points: ['I’m glad you like the design.', 'The price covers all five pages.', 'For 20% less, I could do four pages. Would that work?'],
+        kind: 'audio',
+    },
+    {
+        id: 'chart',
+        title: 'They point at a chart',
+        give: 'Your screen, with Ctrl + Enter',
+        evidence: 'Sales by month: Jan 42, Feb 45, Mar 31, Apr 47',
+        question: 'What happened in March?',
+        points: ['March fell to 31, from 45 in February.', 'April came back to 47.', 'The chart doesn’t show why. I’ll check and send you the reason.'],
+        kind: 'chart',
+    },
+    {
+        id: 'date',
+        title: 'They want a date',
+        give: 'Speaker audio, plus the dates you added',
+        evidence: '“When will it be ready?”',
+        question: 'When will it be ready?',
+        points: ['You’ll have a first draft in two weeks.', 'Then we need one week for your changes.', 'So plan for three weeks from the day we start.'],
+        kind: 'audio',
+    },
+    {
+        id: 'compare',
+        title: 'They already use something',
+        give: 'Speaker audio from the call',
+        evidence: '“How is this different from what we use now?”',
+        question: 'How is this different from what we use now?',
+        points: ['It depends on what slows you down today.', 'Which step takes your team the longest?', 'I can show you that one step now.'],
+        kind: 'audio',
+    },
+];
+
 export const historySessions = [
     { name: 'Technical Interview', when: 'Today', question: 'How should we handle API timeouts?', lines: profileExamples[1].points },
     { name: 'Exam Prep', when: 'Yesterday', question: 'Solve 2x² − 8 = 0', lines: profileExamples[0].points },
@@ -142,4 +181,12 @@ export const audioModes = [
     { name: 'Microphone Only (Me)', hears: 'Hintio hears only you.', speaker: false, mic: true },
     { name: 'Both Speaker and Microphone', hears: 'Hintio hears you and the other side.', speaker: true, mic: true },
     { name: 'No Audio (Screenshots Only)', hears: 'Hintio hears nothing. Use screenshots and typed questions.', speaker: false, mic: false },
+];
+
+// The same four settings, described for a client call.
+export const meetingAudioModes: typeof audioModes = [
+    { name: 'Speaker Only', hears: 'Hintio hears the other side of the call. This is the usual choice.', speaker: true, mic: false },
+    { name: 'Microphone Only', hears: 'Hintio hears only you.', speaker: false, mic: true },
+    { name: 'Both', hears: 'Hintio hears the whole conversation, you included.', speaker: true, mic: true },
+    { name: 'No Audio', hears: 'Hintio hears nothing. Use screenshots and typed questions.', speaker: false, mic: false },
 ];

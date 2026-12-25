@@ -6,7 +6,7 @@ import type { Plan } from '../lib/holiday';
 import { analyticsCatalog } from '../../supabase/functions/_shared/analyticsContract';
 import { completeBillingReturn } from '../lib/billingAccount';
 import { useHydrated } from '../lib/browserState';
-import { rememberCampaign } from '../lib/campaign';
+import { currentCampaign, pageAddress, rememberCampaign } from '../lib/campaign';
 import {
     analyticsEnabled,
     analyticsPrivacySignal,
@@ -25,6 +25,7 @@ import GetStartedPage from './GetStartedPage';
 import { HolidayBanner, Lights, SantaHat, Snow, useHoliday } from './Holiday';
 import HomePage from './HomePage';
 import { ContactPage, InfoPage, NotFoundPage } from './InfoPages';
+import MeetingsPage from './MeetingsPage';
 import PricingPage from './PricingPage';
 import ShortcutsPage from './ShortcutsPage';
 import StudentsPage from './StudentsPage';
@@ -48,6 +49,7 @@ interface Props {
 
 const footer: [Page, string][] = [
     ['/students', 'Students'],
+    ['/meetings', 'Meetings'],
     ['/workflows', 'Features'],
     ['/shortcuts', 'Shortcuts'],
     ['/get-started', 'Setup guide'],
@@ -143,7 +145,7 @@ export default function MarketingSite({ path, ...props }: Props) {
     const menuButton = useRef<HTMLButtonElement>(null);
     const go = useCallback((next: Page) => {
         const show = () => {
-            if (window.location.pathname !== next) window.history.pushState({}, '', next);
+            if (window.location.pathname !== next) window.history.pushState({}, '', pageAddress(next, currentCampaign()));
             flushSync(() => {
                 setPage(next);
                 setMenuOpen(false);
@@ -183,6 +185,7 @@ export default function MarketingSite({ path, ...props }: Props) {
     }, [page]);
     const nav: [Page, string][] = [
         ['/students', 'Students'],
+        ['/meetings', 'Meetings'],
         ['/workflows', 'Features'],
         ['/shortcuts', 'Shortcuts'],
         ['/get-started', 'Get started'],
@@ -240,6 +243,8 @@ export default function MarketingSite({ path, ...props }: Props) {
                     <HomePage onDownload={props.onDownload} />
                 ) : page === '/students' ? (
                     <StudentsPage onDownload={props.onDownload} />
+                ) : page === '/meetings' ? (
+                    <MeetingsPage onDownload={props.onDownload} />
                 ) : page === '/workflows' ? (
                     <FeaturesPage />
                 ) : page === '/shortcuts' ? (

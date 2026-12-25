@@ -30,6 +30,11 @@ export function currentCampaign() {
     }
 }
 
+// Moving around the site drops the tags from the address. The download page gets them back, so its visit is counted for the right post.
+export function pageAddress(path: string, campaign: string) {
+    return path === '/download' && campaign ? `${path}?${campaign}` : path;
+}
+
 export function isPhone(userAgent: string) {
     return /Android|iPhone|iPad|iPod|Mobi/i.test(userAgent);
 }
