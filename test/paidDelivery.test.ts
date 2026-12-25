@@ -25,7 +25,7 @@ const runnable = ts.transpileModule(`const deliver = ${declaration.initializer!.
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-function setup(issue: () => Promise<string>, recover: (plan: string, signal: AbortSignal) => Promise<string>, storage = new Map<string, string>()) {
+function setup(issue: () => Promise<string>, recover: (plan: string, signal: AbortSignal) => Promise<string>, storage = new Map<string, string>(), pending: { plan: string; reference: string } | null = { plan: 'yearly', reference: 'PAID-REFERENCE' }) {
     const values: Record<string, unknown> = {};
     const controllerRef: { current: AbortController | null } = { current: null };
     const storageAccess = {
@@ -38,7 +38,7 @@ function setup(issue: () => Promise<string>, recover: (plan: string, signal: Abo
         },
     };
     const context: Record<string, unknown> = {
-        pendingLicense: readPendingLicense(storageAccess) || { plan: 'yearly', reference: 'PAID-REFERENCE' },
+        pendingLicense: readPendingLicense(storageAccess) || pending,
         licenseRecoveryInFlightRef: { current: false },
         licenseRecoveryControllerRef: controllerRef,
         AbortController,
@@ -137,6 +137,25 @@ test('failed recovery keeps the reference; retry/resume only reads the existing 
     assert.equal(reads, 2);
     assert.equal(fake.values.PaidLicenseKey, 'DEMO-LATE-KEY');
     assert.equal(fake.storage.size, 0);
+});
+
+const noIssue = async () => assert.fail('Asking for a key must not issue one');
+
+test('asking for a key without a payment does not mark the browser as waiting for a purchase', async () => {
+    const fake = setup(noIssue, async () => Promise.reject(Error('No purchase')), new Map(), null);
+    await fake.deliver('monthly');
+    assert.equal(fake.storage.size, 0);
+    assert.equal(fake.values.PendingLicense, undefined);
+    assert.equal(fake.values.IsPendingLicenseOpen, true);
+});
+
+test('asking for another plan keeps the payment that is still waiting for its key', async () => {
+    const waiting = JSON.stringify({ plan: 'yearly', reference: 'PAID-REFERENCE' });
+    const fake = setup(noIssue, async () => 'DEMO-MONTHLY-KEY', new Map([['hintio_pending_license', waiting]]));
+    await fake.deliver('monthly');
+    assert.equal(fake.values.PaidLicenseKey, 'DEMO-MONTHLY-KEY');
+    assert.equal(fake.storage.get('hintio_pending_license'), waiting);
+    assert.equal(fake.values.PendingLicense, undefined);
 });
 
 test('shorter checkout deadlines preserve the longer nonblocking key recovery window', () => {

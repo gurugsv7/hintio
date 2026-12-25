@@ -374,9 +374,13 @@ export function PendingLicenseModal({
         <DialogFrame
             open={isOpen}
             onClose={onClose}
-            label="Payment received"
-            title="Retrieving your access key."
-            description="Do not pay again. You can download Hintio while we retrieve your key. Keep this tab open; your key will appear here when it’s ready."
+            label={reference ? 'Payment received' : 'Key recovery'}
+            title={reference ? 'Retrieving your access key.' : 'Looking for your access key.'}
+            description={
+                reference
+                    ? 'Do not pay again. You can download Hintio while we retrieve your key. Keep this tab open; your key will appear here when it’s ready.'
+                    : 'If you already paid, do not pay again. Keep this tab open; your key will appear here when we find it. If you have not bought this plan yet, close this and choose a plan.'
+            }
             footer={<span data-ph-mask>{reference ? `Payment reference: ${reference}` : 'Your key is linked to the account you paid with.'}</span>}
         >
             <div className="checkout-help" role="status" aria-live="polite">

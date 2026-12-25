@@ -19,7 +19,9 @@ export function readPendingLicense(persistent: StorageAccess, legacy?: StorageAc
                 'plan' in saved &&
                 'reference' in saved &&
                 (saved.plan === 'monthly' || saved.plan === 'yearly' || saved.plan === 'holiday') &&
-                typeof saved.reference === 'string'
+                typeof saved.reference === 'string' &&
+                // Older versions also saved a request for a key, with no payment reference. That must not block buying.
+                saved.reference
             ) {
                 return { plan: saved.plan, reference: saved.reference };
             }
