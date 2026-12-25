@@ -2723,6 +2723,23 @@
     margin-bottom: 32px;
 }
 
+/* Meetings */
+.mini-chart {
+    grid-column: 2;
+    grid-row: 1 / 4;
+    display: flex;
+    align-items: flex-end;
+    gap: 7px;
+    height: 47px;
+}
+.mini-chart i {
+    width: 13px;
+    background: #c3cbda;
+}
+.mini-chart i:nth-child(3) {
+    background: var(--ink);
+}
+
 /* Screenshot batch */
 .screen-piece {
     transition: opacity 0.3s, transform 0.5s cubic-bezier(0.2, 0.9, 0.2, 1);
@@ -2806,14 +2823,14 @@
 .hi-footer nav > * {
     min-height: 32px;
 }
-@media (max-width: 1240px) {
+@media (max-width: 1300px) {
     .hi-nav,
     .hi-nav nav {
         gap: 22px;
     }
 }
 /* The button beside the menu already says Download */
-@media (max-width: 1160px) and (min-width: 801px) {
+@media (max-width: 1240px) and (min-width: 801px) {
     .hi-nav nav a[href='/download'] {
         display: none;
     }
@@ -2825,9 +2842,20 @@
         gap: 40px;
     }
 }
+@media (max-width: 1140px) and (min-width: 801px) {
+    .hi-nav .wide-only {
+        display: none;
+    }
+}
+/* Contact stays in the footer */
+@media (max-width: 960px) and (min-width: 801px) {
+    .hi-nav nav a[href='/contact'] {
+        display: none;
+    }
+}
 @media (max-width: 920px) and (min-width: 801px) {
     .hi-nav nav {
-        gap: 14px;
+        gap: 12px;
     }
     .hi-nav nav a {
         font-size: 14px;

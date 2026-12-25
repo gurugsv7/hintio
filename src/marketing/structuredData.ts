@@ -1,5 +1,5 @@
 import { productionRelease } from '../lib/productionRelease';
-import { homeQuestions, setupQuestions, studentQuestions, type Question } from './faqs';
+import { homeQuestions, meetingQuestions, setupQuestions, studentQuestions, type Question } from './faqs';
 import { canonicalUrl, pages, siteUrl, type Page } from './pages';
 
 const organization = {
@@ -42,7 +42,7 @@ const software = {
     ],
 };
 
-const questions: Partial<Record<Page, Question[]>> = { '/': homeQuestions, '/students': studentQuestions, '/get-started': setupQuestions };
+const questions: Partial<Record<Page, Question[]>> = { '/': homeQuestions, '/students': studentQuestions, '/meetings': meetingQuestions, '/get-started': setupQuestions };
 
 export function structuredData(page: Page) {
     const graph: object[] = [];

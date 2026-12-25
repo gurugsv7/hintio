@@ -17,7 +17,7 @@ import {
     Volume2,
 } from 'lucide-react';
 import { useOnScreen, useReducedMotion } from '../lib/browserState';
-import { audioModes, historySessions, profileExamples, scenes, studentCases, transcriptLine, type SceneId } from './demoContent';
+import { audioModes, historySessions, profileExamples, scenes, studentCases, transcriptLine, type DemoCase, type SceneId } from './demoContent';
 import { Answer, Button, DesktopWindow, Keycaps, Waveform, Words } from './ui';
 
 const sceneIcons = { listen: Mic, screen: Monitor, type: MessageSquare } satisfies Record<SceneId, typeof Mic>;
@@ -226,13 +226,14 @@ export function ProfileDemo() {
     );
 }
 
-export function StudentDemo() {
-    const [id, setId] = useState(studentCases[0].id);
-    const current = studentCases.find(item => item.id === id)!;
+// Pick a situation on the left; see what Hintio gets and what comes back on the right.
+export function CaseDemo({ cases, label }: { cases: DemoCase[]; label: string }) {
+    const [id, setId] = useState(cases[0].id);
+    const current = cases.find(item => item.id === id)!;
     return (
         <div className="student-demo">
-            <div className="student-tabs" role="group" aria-label="Choose a study example">
-                {studentCases.map(item => (
+            <div className="student-tabs" role="group" aria-label={label}>
+                {cases.map(item => (
                     <button type="button" key={item.id} aria-pressed={item.id === id} onClick={() => setId(item.id)}>
                         <span>{item.title}</span>
                         <ArrowRight size={22} aria-hidden="true" />
@@ -245,12 +246,19 @@ export function StudentDemo() {
                     <strong>{current.give}</strong>
                     <p>{current.kind === 'audio' ? <Words text={current.evidence} step={0.05} /> : current.evidence}</p>
                     {current.kind === 'audio' && <Waveform />}
-                    {current.kind === 'code' && <i className="scan-line" aria-hidden="true" />}
+                    {current.kind === 'chart' && (
+                        <span className="mini-chart" aria-hidden="true">
+                            {[42, 45, 31, 47].map(value => (
+                                <i key={value} style={{ height: value }} />
+                            ))}
+                        </span>
+                    )}
+                    {(current.kind === 'code' || current.kind === 'chart') && <i className="scan-line" aria-hidden="true" />}
                 </div>
                 <DesktopWindow className="compact-preview" label="answer">
                     <div className="desktop-body">
                         <div className="desktop-answer">
-                            <Stage all={studentCases}>
+                            <Stage all={cases}>
                                 <Answer key={id} question={current.question} points={current.points} start={0.35} />
                             </Stage>
                         </div>
@@ -260,6 +268,10 @@ export function StudentDemo() {
             </div>
         </div>
     );
+}
+
+export function StudentDemo() {
+    return <CaseDemo cases={studentCases} label="Choose a study example" />;
 }
 
 const shots = [
@@ -343,6 +355,28 @@ export function ScreenshotDemo() {
     );
 }
 
+export function MeetingContextPreview() {
+    return (
+        <DesktopWindow label="AI Context" className="context-preview">
+            <div className="context-fields">
+                <label>
+                    Session profile
+                    <span>
+                        Negotiation <ChevronDown size={16} />
+                    </span>
+                </label>
+                <label>
+                    Custom instructions
+                    <span className="textarea-look">
+                        Website, five pages: ₹40,000. First draft in two weeks, then one week for changes. A lower price means fewer pages.
+                    </span>
+                </label>
+                <p>These details guide the AI’s responses.</p>
+            </div>
+        </DesktopWindow>
+    );
+}
+
 export function ContextPreview() {
     return (
         <DesktopWindow label="AI Context" className="context-preview">
@@ -406,13 +440,13 @@ export function HistoryDemo() {
     );
 }
 
-export function AudioPicker() {
+export function AudioPicker({ modes = audioModes }: { modes?: typeof audioModes }) {
     const [index, setIndex] = useState(0);
-    const mode = audioModes[index];
+    const mode = modes[index];
     return (
         <div className="audio-preview">
             <div className="audio-modes" role="group" aria-label="Audio source">
-                {audioModes.map((item, i) => (
+                {modes.map((item, i) => (
                     <button type="button" key={item.name} aria-pressed={i === index} onClick={() => setIndex(i)}>
                         {i === index ? <Check size={18} /> : <Volume2 size={18} />}
                         {item.name}

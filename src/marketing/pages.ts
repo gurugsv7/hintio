@@ -2,6 +2,7 @@
 export type Page =
     | '/'
     | '/students'
+    | '/meetings'
     | '/workflows'
     | '/shortcuts'
     | '/get-started'
@@ -37,6 +38,12 @@ export const pages: Record<Page, PageInfo> = {
         title: 'AI study assistant for online classes and coding | Hintio',
         description:
             'Use Hintio on Windows to follow online lectures, understand code errors, practise interview answers and revise topics step by step. Free trial, no card.',
+    },
+    '/meetings': {
+        name: 'Meetings',
+        title: 'AI meeting assistant for client calls on Windows | Hintio',
+        description:
+            'Hintio hears the question on a client call and puts a reply on your screen. For freelancers, founders and sales people. Try three free sessions.',
     },
     '/workflows': {
         name: 'Features',
