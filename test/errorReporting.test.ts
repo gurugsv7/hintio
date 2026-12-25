@@ -108,6 +108,18 @@ test('wrapped functions report error answers and crashes, and skip what the hand
     }
 });
 
+test('the test mark cannot silence a payment alert', async () => {
+    const reports = captureReports();
+    try {
+        const failing = withErrorAlerts('billing', 'razorpay-webhook', () => Response.json({ error: 'x' }, { status: 503 }), classifyBilling);
+        await failing(new Request('https://x/razorpay-webhook', { method: 'POST', headers: { 'X-Hintio-Audit': '1' } }));
+        await reports.settle();
+        assert.deepEqual(reports.calls.map(c => c.p_severity), ['critical']);
+    } finally {
+        reports.restore();
+    }
+});
+
 test('an unexpected payment failure is reported with what broke, once', async () => {
     const reports = captureReports();
     try {
